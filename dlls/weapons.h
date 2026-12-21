@@ -23,7 +23,6 @@ extern int gmsgWeapPickup;
 
 void DeactivateSatchels( CBasePlayer *pOwner );
 
-// Contact Grenade / Timed grenade / Satchel Charge
 class CGrenade : public CBaseMonster
 {
 public:
@@ -53,10 +52,9 @@ public:
 	virtual int	BloodColor( void ) { return DONT_BLEED; }
 	virtual void Killed( entvars_t *pevAttacker, int iGib );
 
-	BOOL m_fRegisteredSound;// whether or not this grenade has issued its DANGER sound to the world sound list yet.
+	BOOL m_fRegisteredSound;
 };
 
-// constant items
 #define ITEM_HEALTHKIT		1
 #define ITEM_ANTIDOTE		2
 #define ITEM_SECURITY		3
@@ -81,11 +79,10 @@ public:
 
 #define WEAPON_ALLWEAPONS		(~(1<<WEAPON_SUIT))
 
-#define WEAPON_SUIT				31	// ?????
+#define WEAPON_SUIT				31
 
 #define MAX_NORMAL_BATTERY	100
 
-// weapon weight factors (for auto-switching)   (-1 = noswitch)
 #define CROWBAR_WEIGHT		0
 #define GLOCK_WEIGHT		10
 #define PYTHON_WEIGHT		15
@@ -101,7 +98,6 @@ public:
 #define SATCHEL_WEIGHT		-10
 #define TRIPMINE_WEIGHT		-10
 
-// weapon clip/carry ammo capacities
 #define URANIUM_MAX_CARRY		100
 #define	_9MM_MAX_CARRY			250
 #define _357_MAX_CARRY			36
@@ -115,11 +111,9 @@ public:
 #define HORNET_MAX_CARRY		8
 #define M203_GRENADE_MAX_CARRY	10
 
-// the maximum amount of ammo each weapon's clip can hold
 #define WEAPON_NOCLIP			-1
 
-//#define CROWBAR_MAX_CLIP		WEAPON_NOCLIP
-#define GLOCK_MAX_CLIP			17
+#define GLOCK_MAX_CLIP			7
 #define PYTHON_MAX_CLIP			6
 #define MP5_MAX_CLIP			50
 #define SHOTGUN_MAX_CLIP		8
@@ -133,8 +127,7 @@ public:
 #define TRIPMINE_MAX_CLIP		WEAPON_NOCLIP
 #define SNARK_MAX_CLIP			WEAPON_NOCLIP
 
-// the default amount of ammo that comes with each gun when it spawns
-#define GLOCK_DEFAULT_GIVE			17
+#define GLOCK_DEFAULT_GIVE			7
 #define PYTHON_DEFAULT_GIVE			6
 #define MP5_DEFAULT_GIVE			25
 #define MP5_DEFAULT_GIVE_MP			MP5_MAX_CLIP
@@ -150,7 +143,6 @@ public:
 #define SNARK_DEFAULT_GIVE			5
 #define HIVEHAND_DEFAULT_GIVE		8
 
-// The amount of ammo given to a player by an ammo item.
 #define AMMO_URANIUMBOX_GIVE	20
 #define AMMO_GLOCKCLIP_GIVE		GLOCK_MAX_CLIP
 #define AMMO_357BOX_GIVE		PYTHON_MAX_CLIP
@@ -163,15 +155,14 @@ public:
 #define AMMO_URANIUMBOX_GIVE	20
 #define AMMO_SNARKBOX_GIVE		5
 
-// bullet types
 typedef	enum
 {
 	BULLET_NONE = 0,
-	BULLET_PLAYER_9MM, // glock
-	BULLET_PLAYER_MP5, // mp5
-	BULLET_PLAYER_357, // python
-	BULLET_PLAYER_BUCKSHOT, // shotgun
-	BULLET_PLAYER_CROWBAR, // crowbar swipe
+	BULLET_PLAYER_9MM,
+	BULLET_PLAYER_MP5,
+	BULLET_PLAYER_357,
+	BULLET_PLAYER_BUCKSHOT,
+	BULLET_PLAYER_CROWBAR,
 
 	BULLET_MONSTER_9MM,
 	BULLET_MONSTER_MP5,
@@ -182,7 +173,7 @@ typedef	enum
 #define ITEM_FLAG_NOAUTORELOAD		2
 #define ITEM_FLAG_NOAUTOSWITCHEMPTY	4
 #define ITEM_FLAG_LIMITINWORLD		8
-#define ITEM_FLAG_EXHAUSTIBLE		16 // A player can totally exhaust their ammo supply and lose this weapon
+#define ITEM_FLAG_EXHAUSTIBLE		16
 #define ITEM_FLAG_NOAUTOSWITCHTO	32
 
 #define WEAPON_IS_ONTARGET 0x40
@@ -191,15 +182,15 @@ typedef struct
 {
 	int		iSlot;
 	int		iPosition;
-	const char	*pszAmmo1;	// ammo 1 type
-	int		iMaxAmmo1;		// max ammo 1
-	const char	*pszAmmo2;	// ammo 2 type
-	int		iMaxAmmo2;		// max ammo 2
+	const char	*pszAmmo1;
+	int		iMaxAmmo1;
+	const char	*pszAmmo2;
+	int		iMaxAmmo2;
 	const char	*pszName;
 	int		iMaxClip;
 	int		iId;
 	int		iFlags;
-	int		iWeight;// this value used to determine this weapon's importance in autoselection.
+	int		iWeight;
 } ItemInfo;
 
 typedef struct
@@ -208,7 +199,6 @@ typedef struct
 	int iId;
 } AmmoInfo;
 
-// Items that the player has in their inventory that they can use
 class CBasePlayerItem : public CBaseAnimating
 {
 public:
@@ -219,27 +209,27 @@ public:
 
 	static	TYPEDESCRIPTION m_SaveData[];
 
-	virtual int AddToPlayer( CBasePlayer *pPlayer );	// return TRUE if the item you want the item added to the player inventory
-	virtual int AddDuplicate( CBasePlayerItem *pItem ) { return FALSE; }	// return TRUE if you want your duplicate removed from world
+	virtual int AddToPlayer( CBasePlayer *pPlayer );
+	virtual int AddDuplicate( CBasePlayerItem *pItem ) { return FALSE; }
 	void EXPORT DestroyItem( void );
-	void EXPORT DefaultTouch( CBaseEntity *pOther );	// default weapon touch
-	void EXPORT FallThink ( void );// when an item is first spawned, this think is run to determine when the object has hit the ground.
-	void EXPORT Materialize( void );// make a weapon visible and tangible
-	void EXPORT AttemptToMaterialize( void );  // the weapon desires to become visible and tangible, if the game rules allow for it
-	CBaseEntity* Respawn ( void );// copy a weapon
+	void EXPORT DefaultTouch( CBaseEntity *pOther );
+	void EXPORT FallThink ( void );
+	void EXPORT Materialize( void );
+	void EXPORT AttemptToMaterialize( void );
+	CBaseEntity* Respawn ( void );
 	void FallInit( void );
 	void CheckRespawn( void );
-	virtual int GetItemInfo(ItemInfo *p) { return 0; };	// returns 0 if struct not filled out
+	virtual int GetItemInfo(ItemInfo *p) { return 0; };
 	virtual BOOL CanDeploy( void ) { return TRUE; };
-	virtual BOOL Deploy( )								// returns is deploy was successful
+	virtual BOOL Deploy( )
 		 { return TRUE; };
 
-	virtual BOOL CanHolster( void ) { return TRUE; };// can this weapon be put away right now?
+	virtual BOOL CanHolster( void ) { return TRUE; };
 	virtual void Holster( int skiplocal = 0 );
 	virtual void UpdateItemInfo( void ) { return; };
 
-	virtual void ItemPreFrame( void )	{ return; }		// called each frame by the player PreThink
-	virtual void ItemPostFrame( void ) { return; }		// called each frame by the player PostThink
+	virtual void ItemPreFrame( void )	{ return; }
+	virtual void ItemPostFrame( void ) { return; }
 
 	virtual void Drop( void );
 	virtual void Kill( void );
@@ -257,9 +247,9 @@ public:
 
 	CBasePlayer	*m_pPlayer;
 	CBasePlayerItem *m_pNext;
-	int		m_iId;												// WEAPON_???
+	int		m_iId;
 
-	virtual int iItemSlot( void ) { return 0; }			// return 0 to MAX_ITEMS_SLOTS, used in hud
+	virtual int iItemSlot( void ) { return 0; }
 
 	int			iItemPosition( void ) { return ItemInfoArray[ m_iId ].iPosition; }
 	const char	*pszAmmo1( void )	{ return ItemInfoArray[ m_iId ].pszAmmo1; }
@@ -270,12 +260,8 @@ public:
 	int			iMaxClip( void )	{ return ItemInfoArray[ m_iId ].iMaxClip; }
 	int			iWeight( void )		{ return ItemInfoArray[ m_iId ].iWeight; }
 	int			iFlags( void )		{ return ItemInfoArray[ m_iId ].iFlags; }
-
-	// int		m_iIdPrimary;										// Unique Id for primary ammo
-	// int		m_iIdSecondary;										// Unique Id for secondary ammo
 };
 
-// inventory items that 
 class CBasePlayerWeapon : public CBasePlayerItem
 {
 public:
@@ -284,41 +270,37 @@ public:
 
 	static	TYPEDESCRIPTION m_SaveData[];
 
-	// generic weapon versions of CBasePlayerItem calls
 	virtual int AddToPlayer( CBasePlayer *pPlayer );
 	virtual int AddDuplicate( CBasePlayerItem *pItem );
 
-	virtual int ExtractAmmo( CBasePlayerWeapon *pWeapon ); //{ return TRUE; };			// Return TRUE if you can add ammo to yourself when picked up
-	virtual int ExtractClipAmmo( CBasePlayerWeapon *pWeapon );// { return TRUE; };			// Return TRUE if you can add ammo to yourself when picked up
+	virtual int ExtractAmmo( CBasePlayerWeapon *pWeapon );
+	virtual int ExtractClipAmmo( CBasePlayerWeapon *pWeapon );
 
-	virtual int AddWeapon( void ) { ExtractAmmo( this ); return TRUE; };	// Return TRUE if you want to add yourself to the player
+	virtual int AddWeapon( void ) { ExtractAmmo( this ); return TRUE; };
 
-	// generic "shared" ammo handlers
 	BOOL AddPrimaryAmmo( int iCount, char *szName, int iMaxClip, int iMaxCarry );
 	BOOL AddSecondaryAmmo( int iCount, char *szName, int iMaxCarry );
 
-	virtual void UpdateItemInfo( void ) {};	// updates HUD state
+	virtual void UpdateItemInfo( void ) {};
 
 	int m_iPlayEmptySound;
-	int m_fFireOnEmpty;		// True when the gun is empty and the player is still holding down the
-							// attack key(s)
+	int m_fFireOnEmpty;
 	virtual BOOL PlayEmptySound( void );
 	virtual void ResetEmptySound( void );
 
-	virtual void SendWeaponAnim( int iAnim, int skiplocal = 1, int body = 0 );  // skiplocal is 1 if client is predicting weapon animations
+	virtual void SendWeaponAnim( int iAnim, int skiplocal = 1, int body = 0 );
 
 	virtual BOOL CanDeploy( void );
 	virtual BOOL IsUseable( void );
 	BOOL DefaultDeploy( const char *szViewModel, const char *szWeaponModel, int iAnim, const char *szAnimExt, int skiplocal = 0, int body = 0 );
 	int DefaultReload( int iClipSize, int iAnim, float fDelay, int body = 0 );
 
-	virtual void ItemPostFrame( void );	// called each frame by the player PostThink
-	// called by CBasePlayerWeapons ItemPostFrame()
-	virtual void PrimaryAttack( void ) { return; }				// do "+ATTACK"
-	virtual void SecondaryAttack( void ) { return; }			// do "+ATTACK2"
-	virtual void Reload( void ) { return; }						// do "+RELOAD"
-	virtual void WeaponIdle( void ) { return; }					// called when no buttons pressed
-	virtual int UpdateClientData( CBasePlayer *pPlayer );		// sends hud info to client dll, if things have changed
+	virtual void ItemPostFrame( void );
+	virtual void PrimaryAttack( void ) { return; }
+	virtual void SecondaryAttack( void ) { return; }
+	virtual void Reload( void ) { return; }
+	virtual void WeaponIdle( void ) { return; }
+	virtual int UpdateClientData( CBasePlayer *pPlayer );
 	virtual void RetireWeapon( void );
 	virtual BOOL ShouldWeaponIdle( void ) {return FALSE; };
 	virtual void Holster( int skiplocal = 0 );
@@ -333,20 +315,19 @@ public:
 	float GetNextAttackDelay( float delay );
 
 	float m_flPumpTime;
-	int		m_fInSpecialReload;									// Are we in the middle of a reload for the shotguns
-	float	m_flNextPrimaryAttack;								// soonest time ItemPostFrame will call PrimaryAttack
-	float	m_flNextSecondaryAttack;							// soonest time ItemPostFrame will call SecondaryAttack
-	float	m_flTimeWeaponIdle;									// soonest time ItemPostFrame will call WeaponIdle
-	int		m_iPrimaryAmmoType;									// "primary" ammo index into players m_rgAmmo[]
-	int		m_iSecondaryAmmoType;								// "secondary" ammo index into players m_rgAmmo[]
-	int		m_iClip;											// number of shots left in the primary weapon clip, -1 it not used
-	int		m_iClientClip;										// the last version of m_iClip sent to hud dll
-	int		m_iClientWeaponState;								// the last version of the weapon state sent to hud dll (is current weapon, is on target)
-	int		m_fInReload;										// Are we in the middle of a reload;
+	int		m_fInSpecialReload;
+	float	m_flNextPrimaryAttack;
+	float	m_flNextSecondaryAttack;
+	float	m_flTimeWeaponIdle;
+	int		m_iPrimaryAmmoType;
+	int		m_iSecondaryAmmoType;
+	int		m_iClip;
+	int		m_iClientClip;
+	int		m_iClientWeaponState;
+	int		m_fInReload;
 
-	int		m_iDefaultAmmo;// how much ammo you get when you pick up this weapon as placed by a level designer.
+	int		m_iDefaultAmmo;
 
-	// hle time creep vars
 	float	m_flPrevPrimaryAttack;
 	float	m_flLastFireTime;
 };
@@ -355,23 +336,23 @@ class CBasePlayerAmmo : public CBaseEntity
 {
 public:
 	virtual void Spawn( void );
-	void EXPORT DefaultTouch( CBaseEntity *pOther ); // default weapon touch
+	void EXPORT DefaultTouch( CBaseEntity *pOther );
 	virtual BOOL AddAmmo( CBaseEntity *pOther ) { return TRUE; };
 
 	CBaseEntity* Respawn( void );
 	void EXPORT Materialize( void );
 };
 
-extern DLL_GLOBAL	short	g_sModelIndexLaser;// holds the index for the laser beam
+extern DLL_GLOBAL	short	g_sModelIndexLaser;
 extern DLL_GLOBAL	const char *g_pModelNameLaser;
 
-extern DLL_GLOBAL	short	g_sModelIndexLaserDot;// holds the index for the laser beam dot
-extern DLL_GLOBAL	short	g_sModelIndexFireball;// holds the index for the fireball
-extern DLL_GLOBAL	short	g_sModelIndexSmoke;// holds the index for the smoke cloud
-extern DLL_GLOBAL	short	g_sModelIndexWExplosion;// holds the index for the underwater explosion
-extern DLL_GLOBAL	short	g_sModelIndexBubbles;// holds the index for the bubbles model
-extern DLL_GLOBAL	short	g_sModelIndexBloodDrop;// holds the sprite index for blood drops
-extern DLL_GLOBAL	short	g_sModelIndexBloodSpray;// holds the sprite index for blood spray (bigger)
+extern DLL_GLOBAL	short	g_sModelIndexLaserDot;
+extern DLL_GLOBAL	short	g_sModelIndexFireball;
+extern DLL_GLOBAL	short	g_sModelIndexSmoke;
+extern DLL_GLOBAL	short	g_sModelIndexWExplosion;
+extern DLL_GLOBAL	short	g_sModelIndexBubbles;
+extern DLL_GLOBAL	short	g_sModelIndexBloodDrop;
+extern DLL_GLOBAL	short	g_sModelIndexBloodSpray;
 
 extern void ClearMultiDamage(void);
 extern void ApplyMultiDamage(entvars_t* pevInflictor, entvars_t* pevAttacker );
@@ -418,10 +399,6 @@ extern MULTIDAMAGE gMultiDamage;
 #define VECTOR_CONE_15DEGREES	Vector( 0.13053, 0.13053, 0.13053 )
 #define VECTOR_CONE_20DEGREES	Vector( 0.17365, 0.17365, 0.17365 )
 
-//=========================================================
-// CWeaponBox - a single entity that can store weapons
-// and ammo. 
-//=========================================================
 class CWeaponBox : public CBaseEntity
 {
 	void Precache( void );
@@ -442,12 +419,12 @@ public:
 	BOOL PackWeapon( CBasePlayerItem *pWeapon );
 	BOOL PackAmmo( int iszName, int iCount );
 
-	CBasePlayerItem	*m_rgpPlayerItems[MAX_ITEM_TYPES];// one slot for each 
+	CBasePlayerItem	*m_rgpPlayerItems[MAX_ITEM_TYPES];
 
-	string_t m_rgiszAmmo[MAX_AMMO_SLOTS];// ammo names
-	int	m_rgAmmo[MAX_AMMO_SLOTS];// ammo quantities
+	string_t m_rgiszAmmo[MAX_AMMO_SLOTS];
+	int	m_rgAmmo[MAX_AMMO_SLOTS];
 
-	int m_cAmmoTypes;// how many ammo types packed into this box (if packed by a level designer)
+	int m_cAmmoTypes;
 };
 
 #if CLIENT_DLL
@@ -482,6 +459,7 @@ public:
 
 private:
 	int m_iShell;
+	BOOL m_bFirstDraw;
 
 	unsigned short m_usFireGlock1;
 	unsigned short m_usFireGlock2;
@@ -536,7 +514,7 @@ public:
 	void WeaponIdle( void );
 	float m_flSoundDelay;
 
-	BOOL m_fInZoom;// don't save this. 
+	BOOL m_fInZoom;
 
 	virtual BOOL UseDecrement( void )
 	{
@@ -601,7 +579,7 @@ public:
 	void Reload( void );
 	void WeaponIdle( void );
 
-	int m_fInZoom; // don't save this
+	int m_fInZoom;
 
 	virtual BOOL UseDecrement( void )
 	{ 
@@ -697,7 +675,7 @@ public:
 
 	CLaserSpot *m_pSpot;
 	int m_fSpotActive;
-	int m_cActiveRockets;// how many missiles in flight from this launcher right now?
+	int m_cActiveRockets;
 
 	virtual BOOL UseDecrement( void )
 	{ 
@@ -729,7 +707,7 @@ public:
 
 	int m_iTrail;
 	float m_flIgniteTime;
-	EHANDLE m_hLauncher; // handle back to the launcher that fired me. 
+	EHANDLE m_hLauncher;
 };
 
 class CGauss : public CBasePlayerWeapon
@@ -759,10 +737,8 @@ public:
 	int m_iBalls;
 	int m_iGlow;
 	int m_iBeam;
-	int m_iSoundState; // don't save this
+	int m_iSoundState;
 
-	// was this weapon just fired primary or secondary?
-	// we need to know so we can pick the right set of effects. 
 	BOOL m_fPrimaryFire;
 
 	virtual BOOL UseDecrement( void )
@@ -806,7 +782,7 @@ public:
 	void PrimaryAttack( void );
 	void WeaponIdle( void );
 
-	float m_flAmmoUseTime;// since we use < 1 point of ammo per update, we subtract ammo on a timer.
+	float m_flAmmoUseTime;
 
 	float GetPulseInterval( void );
 	float GetDischargeInterval( void );
@@ -951,7 +927,6 @@ public:
 	int GetItemInfo(ItemInfo *p);
 	void SetObjectCollisionBox( void )
 	{
-		//!!!BUGBUG - fix the model!
 		pev->absmin = pev->origin + Vector(-16, -16, -5);
 		pev->absmax = pev->origin + Vector(16, 16, 28); 
 	}
