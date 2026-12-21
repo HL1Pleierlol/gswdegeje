@@ -140,8 +140,8 @@ void CGlock::SecondaryAttack( void )
 		if( !pEntity->IsAlive() || !( pEntity->pev->flags & FL_MONSTER ) )
 			continue;
 
-		int iRel = pEntity->IRelationship( m_pPlayer );
-		if( iRel <= R_NO )
+		CBaseMonster *pMonster = pEntity->MyMonsterPointer();
+		if( !pMonster || pMonster->IRelationship( m_pPlayer ) <= R_NO )
 			continue;
 
 		if( !m_pPlayer->FVisible( pEntity ) )
