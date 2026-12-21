@@ -32,7 +32,8 @@ enum glock_e
 	GLOCK_RELOAD_NOT_EMPTY,
 	GLOCK_DRAW,
 	GLOCK_HOLSTER,
-	GLOCK_ADD_SILENCER
+	GLOCK_ADD_SILENCER,
+	GLOCK_DRAW_FIRST
 };
 
 LINK_ENTITY_TO_CLASS( weapon_glock, CGlock )
@@ -40,14 +41,15 @@ LINK_ENTITY_TO_CLASS( weapon_9mmhandgun, CGlock )
 
 void CGlock::Spawn()
 {
-	pev->classname = MAKE_STRING( "weapon_9mmhandgun" ); // hack to allow for old names
+	pev->classname = MAKE_STRING( "weapon_9mmhandgun" );
 	Precache();
 	m_iId = WEAPON_GLOCK;
 	SET_MODEL( ENT( pev ), "models/w_9mmhandgun.mdl" );
 
 	m_iDefaultAmmo = GLOCK_DEFAULT_GIVE;
+	m_bFirstDraw = TRUE;
 
-	FallInit();// get ready to fall down.
+	FallInit();
 }
 
 void CGlock::Precache( void )
@@ -56,14 +58,15 @@ void CGlock::Precache( void )
 	PRECACHE_MODEL( "models/w_9mmhandgun.mdl" );
 	PRECACHE_MODEL( "models/p_9mmhandgun.mdl" );
 
-	m_iShell = PRECACHE_MODEL( "models/shell.mdl" );// brass shell
+	m_iShell = PRECACHE_MODEL( "models/shell.mdl" );
 
 	PRECACHE_SOUND( "items/9mmclip1.wav" );
 	PRECACHE_SOUND( "items/9mmclip2.wav" );
 
-	PRECACHE_SOUND( "weapons/pl_gun1.wav" );//silenced handgun
-	PRECACHE_SOUND( "weapons/pl_gun2.wav" );//silenced handgun
-	PRECACHE_SOUND( "weapons/pl_gun3.wav" );//handgun
+	PRECACHE_SOUND( "weapons/pl_gun1.wav" );
+	PRECACHE_SOUND( "weapons/pl_gun2.wav" );
+	PRECACHE_SOUND( "weapons/pl_gun3.wav" );
+	PRECACHE_SOUND( "weapons/big_guns.wav" );
 
 	m_usFireGlock1 = PRECACHE_EVENT( 1, "events/glock1.sc" );
 	m_usFireGlock2 = PRECACHE_EVENT( 1, "events/glock2.sc" );
@@ -100,18 +103,105 @@ int CGlock::AddToPlayer( CBasePlayer *pPlayer )
 
 BOOL CGlock::Deploy()
 {
-	// pev->body = 1;
-	return DefaultDeploy( "models/v_9mmhandgun.mdl", "models/p_9mmhandgun.mdl", GLOCK_DRAW, "onehanded", /*UseDecrement() ? 1 : 0*/ 0 );
+	if( m_bFirstDraw )
+	{
+		m_bFirstDraw = FALSE;
+		BOOL bResult = DefaultDeploy( "models/v_9mmhandgun.mdl", "models/p_9mmhandgun.mdl", GLOCK_DRAW_FIRST, "onehanded", 0 );
+		if( bResult )
+		{
+#if !CLIENT_DLL
+			EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/big_guns.wav", 1.0f, ATTN_NORM );
+#endif
+			m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 2.25f;
+			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 2.25f;
+		}
+		return bResult;
+	}
+
+	return DefaultDeploy( "models/v_9mmhandgun.mdl", "models/p_9mmhandgun.mdl", GLOCK_DRAW, "onehanded", 0 );
 }
 
 void CGlock::SecondaryAttack( void )
 {
-	GlockFire( 0.1f, 0.2f, FALSE );
+	if( m_iClip < GLOCK_MAX_CLIP )
+		return;
+
+#if !CLIENT_DLL
+	CBaseEntity *pEntity = NULL;
+	CBaseEntity *pBestTarget = NULL;
+	float flBestDist = 1500.0f;
+	Vector vecSrc = m_pPlayer->GetGunPosition();
+
+	while( ( pEntity = UTIL_FindEntityInSphere( pEntity, vecSrc, flBestDist ) ) != NULL )
+	{
+		if( pEntity == m_pPlayer )
+			continue;
+
+		if( !pEntity->IsAlive() || !( pEntity->pev->flags & FL_MONSTER ) )
+			continue;
+
+		int iRel = pEntity->IRelationship( m_pPlayer );
+		if( iRel <= R_NO )
+			continue;
+
+		if( !m_pPlayer->FVisible( pEntity ) )
+			continue;
+
+		float flDist = ( pEntity->Center() - vecSrc ).Length();
+		if( flDist < flBestDist )
+		{
+			flBestDist = flDist;
+			pBestTarget = pEntity;
+		}
+	}
+
+	if( !pBestTarget )
+		return;
+
+	Vector vecTargetPos = pBestTarget->BodyTarget( vecSrc );
+	Vector vecDirToTarget = ( vecTargetPos - vecSrc ).Normalize();
+	Vector vecAngles = UTIL_VecToAngles( vecDirToTarget );
+	vecAngles.x = -vecAngles.x;
+
+	m_pPlayer->pev->angles = vecAngles;
+	m_pPlayer->pev->v_angle = vecAngles;
+	m_pPlayer->pev->fixangle = TRUE;
+
+	m_iClip--;
+
+	m_pPlayer->pev->effects = (int)( m_pPlayer->pev->effects ) | EF_MUZZLEFLASH;
+	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+	m_pPlayer->m_iWeaponVolume = NORMAL_GUN_VOLUME;
+	m_pPlayer->m_iWeaponFlash = NORMAL_GUN_FLASH;
+
+	UTIL_ScreenShake( m_pPlayer->pev->origin, 10.0f, 200.0f, 0.6f, 256.0f );
+
+	TraceResult tr;
+	UTIL_TraceLine( vecSrc, vecTargetPos, dont_ignore_monsters, ENT( m_pPlayer->pev ), &tr );
+
+	ClearMultiDamage();
+	pBestTarget->TraceAttack( m_pPlayer->pev, 9999.0f, vecDirToTarget, &tr, DMG_BULLET | DMG_NEVERGIB );
+	ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
+
+	if( pBestTarget->pev->movetype != MOVETYPE_NONE && pBestTarget->pev->movetype != MOVETYPE_PUSH )
+	{
+		pBestTarget->pev->velocity = pBestTarget->pev->velocity + vecDirToTarget * 350.0f;
+	}
+
+	PLAYBACK_EVENT_FULL( 0, m_pPlayer->edict(), m_usFireGlock1, 0.0, g_vecZero, g_vecZero, vecDirToTarget.x, vecDirToTarget.y, 0, 0, ( m_iClip == 0 ) ? 1 : 0, 0 );
+
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = GetNextAttackDelay( 0.8f );
+
+	if( !m_iClip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
+		m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
+
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
+#endif
 }
 
 void CGlock::PrimaryAttack( void )
 {
-	GlockFire( 0.01f, 0.3f, TRUE );
+	GlockFire( 0.01f, 0.8f, TRUE );
 }
 
 void CGlock::GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
@@ -137,10 +227,8 @@ void CGlock::GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
 #else
 	flags = 0;
 #endif
-	// player "shoot" animation
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 
-	// silenced
 	if( pev->body == 1 )
 	{
 		m_pPlayer->m_iWeaponVolume = QUIET_GUN_VOLUME;
@@ -148,7 +236,6 @@ void CGlock::GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
 	}
 	else
 	{
-		// non-silenced
 		m_pPlayer->m_iWeaponVolume = NORMAL_GUN_VOLUME;
 		m_pPlayer->m_iWeaponFlash = NORMAL_GUN_FLASH;
 	}
@@ -168,12 +255,28 @@ void CGlock::GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
 	Vector vecDir;
 	vecDir = m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_9MM, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
 
+#if !CLIENT_DLL
+	UTIL_ScreenShake( m_pPlayer->pev->origin, 3.0f, 150.0f, 0.3f, 256.0f );
+
+	TraceResult tr;
+	UTIL_TraceLine( vecSrc, vecSrc + vecDir * 8192.0f, dont_ignore_monsters, ENT( m_pPlayer->pev ), &tr );
+	if( tr.flFraction < 1.0f && tr.pHit )
+	{
+		CBaseEntity *pHit = CBaseEntity::Instance( tr.pHit );
+		if( pHit && pHit->pev->takedamage != DAMAGE_NO && pHit->pev->movetype != MOVETYPE_NONE && pHit->pev->movetype != MOVETYPE_PUSH )
+		{
+			Vector vecPush = vecDir * 250.0f;
+			vecPush.z += 60.0f;
+			pHit->pev->velocity = pHit->pev->velocity + vecPush;
+		}
+	}
+#endif
+
 	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), fUseAutoAim ? m_usFireGlock1 : m_usFireGlock2, 0.0, g_vecZero, g_vecZero, vecDir.x, vecDir.y, 0, 0, ( m_iClip == 0 ) ? 1 : 0, 0 );
 
 	m_flNextPrimaryAttack = m_flNextSecondaryAttack = GetNextAttackDelay( flCycleTime );
 
 	if( !m_iClip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
-		// HEV suit - indicate out of ammo condition
 		m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
 
 	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
@@ -206,18 +309,17 @@ void CGlock::WeaponIdle( void )
 	if( m_flTimeWeaponIdle > UTIL_WeaponTimeBase() )
 		return;
 
-	// only idle if the slid isn't back
 	if( m_iClip != 0 )
 	{
 		int iAnim;
 		float flRand = UTIL_SharedRandomFloat( m_pPlayer->random_seed, 0.0, 1.0 );
 
-		if( flRand <= 0.3f + 0 * 0.75f )
+		if( flRand <= 0.3f )
 		{
 			iAnim = GLOCK_IDLE3;
 			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 49.0f / 16.0f;
 		}
-		else if( flRand <= 0.6f + 0 * 0.875f )
+		else if( flRand <= 0.6f )
 		{
 			iAnim = GLOCK_IDLE1;
 			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 60.0f / 16.0f;
