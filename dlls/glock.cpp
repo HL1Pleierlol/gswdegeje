@@ -47,7 +47,7 @@ void CGlock::Spawn()
 	SET_MODEL( ENT( pev ), "models/w_9mmhandgun.mdl" );
 
 	m_iDefaultAmmo = GLOCK_DEFAULT_GIVE;
-	m_bFirstDraw = TRUE;
+	pev->iuser1 = 1;
 
 	FallInit();
 }
@@ -103,9 +103,9 @@ int CGlock::AddToPlayer( CBasePlayer *pPlayer )
 
 BOOL CGlock::Deploy()
 {
-	if( m_bFirstDraw )
-	{
-		m_bFirstDraw = FALSE;
+if( pev->iuser1 == 1 )
+{
+    pev->iuser1 = 0;
 		BOOL bResult = DefaultDeploy( "models/v_9mmhandgun.mdl", "models/p_9mmhandgun.mdl", GLOCK_DRAW_FIRST, "onehanded", 0 );
 		if( bResult )
 		{
