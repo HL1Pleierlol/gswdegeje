@@ -69,8 +69,8 @@ void CShotgun::Precache( void )
 	PRECACHE_SOUND( "weapons/357_cock1.wav" );
 	PRECACHE_SOUND( "weapons/scock1.wav" );
 
-	m_usSingleFire = PRECACHE_EVENT( 1, "events/shotgun1.sc" );
-	m_usDoubleFire = PRECACHE_EVENT( 1, "events/shotgun2.sc" );
+	m_usSingleFire = PRECACHE_EVENT( 1, "events/mp5.sc" );
+	m_usDoubleFire = PRECACHE_EVENT( 1, "events/mp5.sc" );
 }
 
 int CShotgun::AddToPlayer( CBasePlayer *pPlayer )
