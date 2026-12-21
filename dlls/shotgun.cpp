@@ -43,9 +43,9 @@ void CShotgun::Spawn()
 	SET_MODEL( ENT( pev ), "models/w_shotgun.mdl" );
 
 	m_iDefaultAmmo = SHOTGUN_DEFAULT_GIVE;
-	pev->iuser1 = 0; // 0 is Single, 1 is Burst
-	pev->iuser2 = 0; // Burst shots left
-	pev->fuser1 = 0.0f; // Next burst shot time
+	pev->iuser1 = 0;
+	pev->iuser2 = 0;
+	pev->fuser1 = 0.0f;
 
 	FallInit();
 }
@@ -69,8 +69,8 @@ void CShotgun::Precache( void )
 	PRECACHE_SOUND( "weapons/357_cock1.wav" );
 	PRECACHE_SOUND( "weapons/scock1.wav" );
 
-	m_usSingleFire = PRECACHE_EVENT( 1, "events/mp5.sc" );
-	m_usDoubleFire = PRECACHE_EVENT( 1, "events/mp5.sc" );
+	m_usSingleFire = PRECACHE_EVENT( 1, "events/shotgun1.sc" );
+	m_usDoubleFire = PRECACHE_EVENT( 1, "events/shotgun2.sc" );
 }
 
 int CShotgun::AddToPlayer( CBasePlayer *pPlayer )
@@ -127,25 +127,21 @@ void CShotgun::PrimaryAttack()
 
 	if( pev->iuser1 == 1 )
 	{
-		// Burst mode
 		m_pPlayer->m_iWeaponVolume = LOUD_GUN_VOLUME;
 		m_pPlayer->m_iWeaponFlash = NORMAL_GUN_FLASH;
 
 		m_iClip--;
 		m_pPlayer->pev->effects = (int)( m_pPlayer->pev->effects ) | EF_MUZZLEFLASH;
 		m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+		SendWeaponAnim( SHOTGUN_FIRE );
+
+#if !CLIENT_DLL
+		EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/sbarrel1.wav", 1.0f, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 0xf ) );
+#endif
 
 		Vector vecSrc = m_pPlayer->GetGunPosition();
 		Vector vecAiming = m_pPlayer->GetAutoaimVector( AUTOAIM_5DEGREES );
-		Vector vecDir = m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, VECTOR_CONE_3DEGREES, 4096, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
-
-		int flags;
-#if CLIENT_WEAPONS
-		flags = FEV_NOTHOST;
-#else
-		flags = 0;
-#endif
-		PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usSingleFire, 0.0f, g_vecZero, g_vecZero, vecDir.x, vecDir.y, 0, 0, 0, 0 );
+		m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, VECTOR_CONE_3DEGREES, 4096, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
 
 		if( m_iClip > 0 )
 		{
@@ -165,13 +161,17 @@ void CShotgun::PrimaryAttack()
 	}
 	else
 	{
-		// Single mode
 		m_pPlayer->m_iWeaponVolume = LOUD_GUN_VOLUME;
 		m_pPlayer->m_iWeaponFlash = NORMAL_GUN_FLASH;
 
 		m_iClip--;
 		m_pPlayer->pev->effects = (int)( m_pPlayer->pev->effects ) | EF_MUZZLEFLASH;
 		m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+		SendWeaponAnim( SHOTGUN_FIRE );
+
+#if !CLIENT_DLL
+		EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/sbarrel1.wav", 1.0f, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 0xf ) );
+#endif
 
 		Vector vecSrc = m_pPlayer->GetGunPosition();
 		Vector vecAiming = m_pPlayer->GetAutoaimVector( AUTOAIM_2DEGREES );
@@ -193,14 +193,6 @@ void CShotgun::PrimaryAttack()
 			}
 		}
 #endif
-
-		int flags;
-#if CLIENT_WEAPONS
-		flags = FEV_NOTHOST;
-#else
-		flags = 0;
-#endif
-		PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usSingleFire, 0.0f, g_vecZero, g_vecZero, vecDir.x, vecDir.y, 0, 0, 0, 0 );
 
 		if( !m_iClip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
 			m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
@@ -248,18 +240,15 @@ void CShotgun::ItemPostFrame( void )
 			m_iClip--;
 			m_pPlayer->pev->effects = (int)( m_pPlayer->pev->effects ) | EF_MUZZLEFLASH;
 			m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+			SendWeaponAnim( SHOTGUN_FIRE );
+
+#if !CLIENT_DLL
+			EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/sbarrel1.wav", 1.0f, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 0xf ) );
+#endif
 
 			Vector vecSrc = m_pPlayer->GetGunPosition();
 			Vector vecAiming = m_pPlayer->GetAutoaimVector( AUTOAIM_5DEGREES );
-			Vector vecDir = m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, VECTOR_CONE_3DEGREES, 4096, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
-
-			int flags;
-#if CLIENT_WEAPONS
-			flags = FEV_NOTHOST;
-#else
-			flags = 0;
-#endif
-			PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usSingleFire, 0.0f, g_vecZero, g_vecZero, vecDir.x, vecDir.y, 0, 0, 0, 0 );
+			m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, VECTOR_CONE_3DEGREES, 4096, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
 
 			pev->iuser2--;
 			pev->fuser1 = gpGlobals->time + 0.1f;
