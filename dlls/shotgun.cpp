@@ -137,11 +137,11 @@ void CShotgun::PrimaryAttack()
 
 #if !CLIENT_DLL
 		EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/sbarrel1.wav", 1.0f, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 0xf ) );
-#endif
 
 		Vector vecSrc = m_pPlayer->GetGunPosition();
 		Vector vecAiming = m_pPlayer->GetAutoaimVector( AUTOAIM_5DEGREES );
-		m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, VECTOR_CONE_3DEGREES, 4096, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+		m_pPlayer->FireBullets( 1, vecSrc, vecAiming, VECTOR_CONE_3DEGREES, 4096, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev );
+#endif
 
 		if( m_iClip > 0 )
 		{
@@ -171,24 +171,22 @@ void CShotgun::PrimaryAttack()
 
 #if !CLIENT_DLL
 		EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/sbarrel1.wav", 1.0f, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 0xf ) );
-#endif
 
 		Vector vecSrc = m_pPlayer->GetGunPosition();
 		Vector vecAiming = m_pPlayer->GetAutoaimVector( AUTOAIM_2DEGREES );
-		Vector vecDir = m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, VECTOR_CONE_1DEGREES, 8192, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+		m_pPlayer->FireBullets( 1, vecSrc, vecAiming, VECTOR_CONE_1DEGREES, 8192, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev );
 
-#if !CLIENT_DLL
 		TraceResult tr;
-		UTIL_TraceLine( vecSrc, vecSrc + vecDir * 8192.0f, dont_ignore_monsters, ENT( m_pPlayer->pev ), &tr );
+		UTIL_TraceLine( vecSrc, vecSrc + vecAiming * 8192.0f, dont_ignore_monsters, ENT( m_pPlayer->pev ), &tr );
 		if( tr.flFraction < 1.0f )
 		{
 			CBaseEntity *pHit = CBaseEntity::Instance( tr.pHit );
 			if( !pHit || pHit->IsBSPModel() )
 			{
-				Vector vecWallExit = tr.vecEndPos + vecDir * 36.0f;
+				Vector vecWallExit = tr.vecEndPos + vecAiming * 36.0f;
 				if( UTIL_PointContents( vecWallExit ) != CONTENTS_SOLID )
 				{
-					m_pPlayer->FireBullets( 1, vecWallExit, vecDir, VECTOR_CONE_1DEGREES, 8192, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev );
+					m_pPlayer->FireBullets( 1, vecWallExit, vecAiming, VECTOR_CONE_1DEGREES, 8192, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev );
 				}
 			}
 		}
@@ -244,11 +242,11 @@ void CShotgun::ItemPostFrame( void )
 
 #if !CLIENT_DLL
 			EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/sbarrel1.wav", 1.0f, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 0xf ) );
-#endif
 
 			Vector vecSrc = m_pPlayer->GetGunPosition();
 			Vector vecAiming = m_pPlayer->GetAutoaimVector( AUTOAIM_5DEGREES );
-			m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, VECTOR_CONE_3DEGREES, 4096, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+			m_pPlayer->FireBullets( 1, vecSrc, vecAiming, VECTOR_CONE_3DEGREES, 4096, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev );
+#endif
 
 			pev->iuser2--;
 			pev->fuser1 = gpGlobals->time + 0.1f;
