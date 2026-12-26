@@ -514,7 +514,7 @@ void ClientCommand( edict_t *pEntity )
 			ClientPrint( pev, HUD_PRINTCONSOLE, UTIL_VarArgs( "Killed %d monsters.\n", iCount ) );
 		}
 	}
-			else if( FStrEq( pcmd, "beeriowedya" ) )
+	else if( FStrEq( pcmd, "beeriowedya" ) )
 	{
 		if( g_enable_cheats->value != 0 )
 		{
@@ -528,17 +528,36 @@ void ClientCommand( edict_t *pEntity )
 			Vector vecSpawnPos = tr.vecEndPos - gpGlobals->v_forward * 24.0f;
 			Vector vecSpawnAngles = Vector( 0, pev->angles.y + 180.0f, 0 );
 
-			CBaseEntity *pBarney = CBaseEntity::Create( "monster_barney", vecSpawnPos, vecSpawnAngles, ENT( pev ) );
+			CBaseEntity *pBarney = CBaseEntity::Create( "monster_barney", vecSpawnPos, vecSpawnAngles, NULL );
 			if( pBarney )
 			{
-				pBarney->pev->spawnflags |= 256; // SF_MONSTER_PREDISASTER
 				pBarney->pev->flags |= FL_GODMODE;
 				pBarney->pev->takedamage = DAMAGE_NO;
 				pBarney->pev->health = 99999.0f;
 				pBarney->pev->max_health = 99999.0f;
 				DROP_TO_FLOOR( pBarney->edict() );
 
-				ClientPrint( pev, HUD_PRINTCONSOLE, "How did you found it bro\n" );
+				ClientPrint( pev, HUD_PRINTCONSOLE, "how did you found that\n" );
+			}
+		}
+	}
+			else if( FStrEq( pcmd, "ghost" ) )
+	{
+		if( g_enable_cheats->value != 0 )
+		{
+			if( pev->flags & FL_NOTARGET )
+			{
+				pev->flags &= ~FL_NOTARGET;
+				pev->rendermode = kRenderNormal;
+				pev->renderamt = 255;
+				ClientPrint( pev, HUD_PRINTCONSOLE, "Ghost mode is off\n" );
+			}
+			else
+			{
+				pev->flags |= FL_NOTARGET;
+				pev->rendermode = kRenderTransAlpha;
+				pev->renderamt = 80;
+				ClientPrint( pev, HUD_PRINTCONSOLE, "Ghost mode is on\n" );
 			}
 		}
 	}
