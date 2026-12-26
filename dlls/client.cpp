@@ -497,6 +497,23 @@ void ClientCommand( edict_t *pEntity )
 			GetClassPtr( (CBasePlayer *)pev )->GiveNamedItem( STRING( iszItem ) );
 		}
 	}
+			else if( FStrEq( pcmd, "kill_all" ) )
+	{
+		if( g_enable_cheats->value != 0 )
+		{
+			CBaseEntity *pEnt = NULL;
+			int iCount = 0;
+			while( ( pEnt = UTIL_FindEntityByClassname( pEnt, "monster_*" ) ) != NULL )
+			{
+				if( pEnt->IsAlive() )
+				{
+					pEnt->TakeDamage( pev, pev, 99999.0f, DMG_GENERIC );
+					iCount++;
+				}
+			}
+			ClientPrint( pev, HUD_PRINTCONSOLE, UTIL_VarArgs( "Killed %d monsters.\n", iCount ) );
+		}
+	}
 	else if( FStrEq( pcmd, "fire" ) )
 	{
 		if( g_enable_cheats->value != 0 )
