@@ -497,21 +497,49 @@ void ClientCommand( edict_t *pEntity )
 			GetClassPtr( (CBasePlayer *)pev )->GiveNamedItem( STRING( iszItem ) );
 		}
 	}
-			else if( FStrEq( pcmd, "kill_all" ) )
+	else if( FStrEq( pcmd, "kill_all" ) )
 	{
 		if( g_enable_cheats->value != 0 )
 		{
 			CBaseEntity *pEnt = NULL;
 			int iCount = 0;
-			while( ( pEnt = UTIL_FindEntityByClassname( pEnt, "monster_*" ) ) != NULL )
+			while( ( pEnt = UTIL_FindEntityInSphere( pEnt, pev->origin, 16384.0f ) ) != NULL )
 			{
-				if( pEnt->IsAlive() )
+				if( pEnt->edict() != pEntity && ( pEnt->pev->flags & FL_MONSTER ) && pEnt->IsAlive() )
 				{
-					pEnt->TakeDamage( pev, pev, 99999.0f, DMG_GENERIC );
+					pEnt->TakeDamage( pev, pev, 99999.0f, DMG_ALWAYSGIB );
 					iCount++;
 				}
 			}
 			ClientPrint( pev, HUD_PRINTCONSOLE, UTIL_VarArgs( "Killed %d monsters.\n", iCount ) );
+		}
+	}
+			else if( FStrEq( pcmd, "beeriowedya" ) )
+	{
+		if( g_enable_cheats->value != 0 )
+		{
+			TraceResult tr;
+			UTIL_MakeVectors( Vector( 0, pev->v_angle.y, 0 ) );
+			Vector vecSrc = pev->origin + Vector( 0, 0, 16 );
+			Vector vecEnd = vecSrc + gpGlobals->v_forward * 96.0f;
+
+			UTIL_TraceLine( vecSrc, vecEnd, dont_ignore_monsters, pEntity, &tr );
+
+			Vector vecSpawnPos = tr.vecEndPos - gpGlobals->v_forward * 24.0f;
+			Vector vecSpawnAngles = Vector( 0, pev->angles.y + 180.0f, 0 );
+
+			CBaseEntity *pBarney = CBaseEntity::Create( "monster_barney", vecSpawnPos, vecSpawnAngles, ENT( pev ) );
+			if( pBarney )
+			{
+				pBarney->pev->spawnflags |= 256; // SF_MONSTER_PREDISASTER
+				pBarney->pev->flags |= FL_GODMODE;
+				pBarney->pev->takedamage = DAMAGE_NO;
+				pBarney->pev->health = 99999.0f;
+				pBarney->pev->max_health = 99999.0f;
+				DROP_TO_FLOOR( pBarney->edict() );
+
+				ClientPrint( pev, HUD_PRINTCONSOLE, "How did you found it bro\n" );
+			}
 		}
 	}
 	else if( FStrEq( pcmd, "fire" ) )
