@@ -336,13 +336,26 @@ void CPython::PrimaryAttack()
 	CNutProjectile::CreateNut( vecSrc, vecAngles, m_pPlayer );
 #endif
 
-	int flags;
-#if CLIENT_WEAPONS
-	flags = FEV_NOTHOST;
+	int bUseScope = FALSE;
+#if CLIENT_DLL
+	bUseScope = bIsMultiplayer();
 #else
-	flags = 0;
+	bUseScope = g_pGameRules->IsMultiplayer();
 #endif
-	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usFirePython, 0.0, g_vecZero, g_vecZero, 0, 0, 0, 0, 0, 0 );
+	SendWeaponAnim( PYTHON_FIRE1, UseDecrement() ? 1 : 0, bUseScope );
+
+#if !CLIENT_DLL
+	switch( RANDOM_LONG( 0, 1 ) )
+	{
+	case 0:
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/357_shot1.wav", RANDOM_FLOAT( 0.8f, 0.9f ), ATTN_NORM );
+		break;
+	case 1:
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/357_shot2.wav", RANDOM_FLOAT( 0.8f, 0.9f ), ATTN_NORM );
+		break;
+	}
+#endif
+	m_pPlayer->pev->punchangle.x -= 10.0f;
 
 	if( !m_iClip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
 		m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
