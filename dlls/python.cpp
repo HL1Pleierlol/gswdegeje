@@ -122,7 +122,7 @@ void CNutProjectile::NutExplode( void )
 		WRITE_BYTE( TE_EXPLFLAG_NONE );
 	MESSAGE_END();
 
-	RadiusDamage( pev->origin, pev, pevOwner, 15.0f, 100.0f, CLASS_NONE, DMG_BLAST );
+	::RadiusDamage( pev->origin, pev, pevOwner, 15.0f, 100.0f, CLASS_NONE, DMG_BLAST );
 
 	UTIL_Remove( this );
 }
