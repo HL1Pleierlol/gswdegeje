@@ -24,232 +24,225 @@
 #include "gamerules.h"
 
 #if !CLIENT_DLL
-#define BOLT_AIR_VELOCITY	2000
-#define BOLT_WATER_VELOCITY	1000
-
-// UNDONE: Save/restore this?  Don't forget to set classname and LINK_ENTITY_TO_CLASS()
-// 
-// OVERLOADS SOME ENTVARS:
-//
-// speed - the ideal magnitude of my velocity
-class CCrossbowBolt : public CBaseEntity
+class CCannonBall : public CGrenade
 {
+public:
 	void Spawn( void );
 	void Precache( void );
-	int Classify( void );
-	void EXPORT BubbleThink( void );
-	void EXPORT BoltTouch( CBaseEntity *pOther );
-	void EXPORT ExplodeThink( void );
+	void EXPORT BallTouch( CBaseEntity *pOther );
+	void EXPORT BallThink( void );
+	void ExplodeBall( float flDamage, float flRadius, float flShakeAmp );
+	static CCannonBall *CreateBall( Vector vecOrigin, Vector vecAngles, CBaseEntity *pOwner, BOOL bAltFire );
 
-	int m_iTrail;
-
-public:
-	static CCrossbowBolt *BoltCreate( void );
+	BOOL m_bAltFire;
+	float m_flSpawnTime;
+	float m_flExplodeTime;
 };
 
-LINK_ENTITY_TO_CLASS( crossbow_bolt, CCrossbowBolt )
+LINK_ENTITY_TO_CLASS( cannon_ball, CCannonBall )
 
-CCrossbowBolt *CCrossbowBolt::BoltCreate( void )
+void CCannonBall::Precache( void )
 {
-	// Create a new entity with CCrossbowBolt private data
-	CCrossbowBolt *pBolt = GetClassPtr( (CCrossbowBolt *)NULL );
-	pBolt->pev->classname = MAKE_STRING( "crossbow_bolt" );	// g-cont. enable save\restore
-	pBolt->Spawn();
-
-	return pBolt;
+	PRECACHE_MODEL( "models/w_crossbow_clip.mdl" );
+	PRECACHE_SOUND( "weapons/cannonball_bodyhit1.wav" );
+	PRECACHE_SOUND( "weapons/cannonball_hit1.wav" );
 }
 
-void CCrossbowBolt::Spawn()
+void CCannonBall::Spawn( void )
 {
 	Precache();
-	pev->movetype = MOVETYPE_FLY;
+	pev->movetype = MOVETYPE_BOUNCE;
 	pev->solid = SOLID_BBOX;
+	pev->gravity = 0.05f;
+	pev->friction = 0.75f;
 
-	pev->gravity = 0.5f;
-
-	SET_MODEL( ENT( pev ), "models/crossbow_bolt.mdl" );
-
+	SET_MODEL( ENT( pev ), "models/w_crossbow_clip.mdl" );
+	UTIL_SetSize( pev, Vector( -6, -6, -6 ), Vector( 6, 6, 6 ) );
 	UTIL_SetOrigin( pev, pev->origin );
-	UTIL_SetSize( pev, Vector( 0, 0, 0 ), Vector( 0, 0, 0 ) );
 
-	SetTouch( &CCrossbowBolt::BoltTouch );
-	SetThink( &CCrossbowBolt::BubbleThink );
-	pev->nextthink = gpGlobals->time + 0.2f;
+	m_flSpawnTime = gpGlobals->time;
+	m_flExplodeTime = gpGlobals->time + 3.0f;
+
+	SetTouch( &CCannonBall::BallTouch );
+	SetThink( &CCannonBall::BallThink );
+	pev->nextthink = gpGlobals->time + 0.05f;
 }
 
-void CCrossbowBolt::Precache()
+CCannonBall *CCannonBall::CreateBall( Vector vecOrigin, Vector vecAngles, CBaseEntity *pOwner, BOOL bAltFire )
 {
-	PRECACHE_MODEL( "models/crossbow_bolt.mdl" );
-	PRECACHE_SOUND( "weapons/xbow_hitbod1.wav" );
-	PRECACHE_SOUND( "weapons/xbow_hitbod2.wav" );
-	PRECACHE_SOUND( "weapons/xbow_fly1.wav" );
-	PRECACHE_SOUND( "weapons/xbow_hit1.wav" );
-	PRECACHE_SOUND( "fvox/beep.wav" );
-	m_iTrail = PRECACHE_MODEL( "sprites/streak.spr" );
-}
+	CCannonBall *pBall = GetClassPtr( (CCannonBall *)NULL );
+	pBall->pev->origin = vecOrigin;
+	pBall->pev->angles = vecAngles;
+	pBall->m_bAltFire = bAltFire;
+	pBall->Spawn();
 
-int CCrossbowBolt::Classify( void )
-{
-	return CLASS_NONE;
-}
-
-void CCrossbowBolt::BoltTouch( CBaseEntity *pOther )
-{
-	SetTouch( NULL );
-	SetThink( NULL );
-
-	if( pOther->pev->takedamage )
+	if( pOwner )
 	{
-		TraceResult tr = UTIL_GetGlobalTrace();
-		entvars_t *pevOwner;
+		pBall->pev->owner = pOwner->edict();
+	}
 
-		pevOwner = VARS( pev->owner );
+	UTIL_MakeVectors( vecAngles );
 
-		// UNDONE: this needs to call TraceAttack instead
-		ClearMultiDamage();
-
-		if( pOther->IsPlayer() )
-		{
-			pOther->TraceAttack( pevOwner, gSkillData.plrDmgCrossbowClient, pev->velocity.Normalize(), &tr, DMG_NEVERGIB ); 
-		}
-		else
-		{
-			pOther->TraceAttack( pevOwner, gSkillData.plrDmgCrossbowMonster, pev->velocity.Normalize(), &tr, DMG_BULLET | DMG_NEVERGIB ); 
-		}
-
-		ApplyMultiDamage( pev, pevOwner );
-
-		pev->velocity = Vector( 0, 0, 0 );
-		// play body "thwack" sound
-		switch( RANDOM_LONG( 0, 1 ) )
-		{
-		case 0:
-			EMIT_SOUND( ENT( pev ), CHAN_BODY, "weapons/xbow_hitbod1.wav", 1, ATTN_NORM );
-			break;
-		case 1:
-			EMIT_SOUND( ENT( pev ), CHAN_BODY, "weapons/xbow_hitbod2.wav", 1, ATTN_NORM );
-			break;
-		}
-
-		if( !g_pGameRules->IsMultiplayer() )
-		{
-			Killed( pev, GIB_NEVER );
-		}
+	if( bAltFire )
+	{
+		Vector vecDir = gpGlobals->v_forward + gpGlobals->v_right * RANDOM_FLOAT( -0.06f, 0.06f ) + gpGlobals->v_up * RANDOM_FLOAT( -0.06f, 0.06f );
+		pBall->pev->velocity = vecDir.Normalize() * 1400.0f;
+		pBall->pev->gravity = 0.35f;
 	}
 	else
 	{
-		EMIT_SOUND_DYN( ENT( pev ), CHAN_BODY, "weapons/xbow_hit1.wav", RANDOM_FLOAT( 0.95f, 1.0f ), ATTN_NORM, 0, 98 + RANDOM_LONG( 0, 7 ) );
-
-		SetThink( &CBaseEntity::SUB_Remove );
-		pev->nextthink = gpGlobals->time;// this will get changed below if the bolt is allowed to stick in what it hit.
-
-		if( FClassnameIs( pOther->pev, "worldspawn" ) )
-		{
-			// if what we hit is static architecture, can stay around for a while.
-			Vector vecDir = pev->velocity.Normalize();
-			UTIL_SetOrigin( pev, pev->origin - vecDir * 12.0f );
-			pev->angles = UTIL_VecToAngles( vecDir );
-			pev->solid = SOLID_NOT;
-			pev->movetype = MOVETYPE_FLY;
-			pev->velocity = Vector( 0, 0, 0 );
-			pev->avelocity.z = 0;
-			pev->angles.z = RANDOM_LONG( 0, 360 );
-			pev->nextthink = gpGlobals->time + 10.0f;
-		}
-		else if( g_fIsXash3D && (pOther->pev->movetype == MOVETYPE_PUSH || pOther->pev->movetype == MOVETYPE_PUSHSTEP) )
-		{
-			Vector vecDir = pev->velocity.Normalize();
-			UTIL_SetOrigin( pev, pev->origin - vecDir * 12.0f );
-			pev->angles = UTIL_VecToAngles( vecDir );
-			pev->solid = SOLID_NOT;
-			pev->velocity = Vector( 0, 0, 0 );
-			pev->avelocity.z = 0;
-			pev->angles.z = RANDOM_LONG( 0, 360 );
-			pev->nextthink = gpGlobals->time + 10.0f;			
-
-			// g-cont. Setup movewith feature
-			pev->movetype = MOVETYPE_COMPOUND;	// set movewith type
-			pev->aiment = ENT( pOther->pev );	// set parent
-		}
-
-		if( UTIL_PointContents( pev->origin ) != CONTENTS_WATER )
-		{
-			UTIL_Sparks( pev->origin );
-		}
+		pBall->pev->velocity = gpGlobals->v_forward * 1800.0f;
+		pBall->pev->gravity = 0.02f;
 	}
 
-	if( g_pGameRules->IsMultiplayer() )
-	{
-		SetThink( &CCrossbowBolt::ExplodeThink );
-		pev->nextthink = gpGlobals->time + 0.1f;
-	}
+	pBall->pev->avelocity = Vector( RANDOM_FLOAT( -300, 300 ), RANDOM_FLOAT( -300, 300 ), RANDOM_FLOAT( -300, 300 ) );
+
+	return pBall;
 }
 
-void CCrossbowBolt::BubbleThink( void )
+void CCannonBall::ExplodeBall( float flDamage, float flRadius, float flShakeAmp )
 {
-	pev->nextthink = gpGlobals->time + 0.1f;
+	UTIL_ScreenShake( pev->origin, flShakeAmp, 150.0f, 0.7f, flRadius * 2.5f );
 
-	if( pev->waterlevel == 0 )
-		return;
-
-	UTIL_BubbleTrail( pev->origin - pev->velocity * 0.1f, pev->origin, 1 );
-}
-
-void CCrossbowBolt::ExplodeThink( void )
-{
 	int iContents = UTIL_PointContents( pev->origin );
-	int iScale;
+	int iScale = ( flDamage > 120.0f ) ? 28 : 18;
 
-	pev->dmg = 40;
-	iScale = 10;
-
-	MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, pev->origin );
+	MESSAGE_BEGIN( MSG_PAS, SVC_TEMPENTITY, pev->origin );
 		WRITE_BYTE( TE_EXPLOSION );
 		WRITE_COORD( pev->origin.x );
 		WRITE_COORD( pev->origin.y );
-		WRITE_COORD( pev->origin.z );
+		WRITE_COORD( pev->origin.z + 12.0f );
 		if( iContents != CONTENTS_WATER )
-		{
 			WRITE_SHORT( g_sModelIndexFireball );
-		}
 		else
-		{
 			WRITE_SHORT( g_sModelIndexWExplosion );
-		}
-		WRITE_BYTE( iScale ); // scale * 10
-		WRITE_BYTE( 15 ); // framerate
+		WRITE_BYTE( iScale );
+		WRITE_BYTE( 15 );
 		WRITE_BYTE( TE_EXPLFLAG_NONE );
 	MESSAGE_END();
 
-	entvars_t *pevOwner;
-
-	if( pev->owner )
-		pevOwner = VARS( pev->owner );
-	else
-		pevOwner = NULL;
-
-	pev->owner = NULL; // can't traceline attack owner if this is set
-
-	::RadiusDamage( pev->origin, pev, pevOwner, pev->dmg, 128, CLASS_NONE, DMG_BLAST | DMG_ALWAYSGIB );
+	entvars_t *pevOwner = pev->owner ? VARS( pev->owner ) : pev;
+	::RadiusDamage( pev->origin, pev, pevOwner, flDamage, flRadius, CLASS_NONE, DMG_BLAST | DMG_ALWAYSGIB );
 
 	UTIL_Remove( this );
+}
+
+void CCannonBall::BallThink( void )
+{
+	if( !m_bAltFire )
+	{
+		if( gpGlobals->time >= m_flExplodeTime )
+		{
+			ExplodeBall( 105.0f, 180.0f, 8.0f );
+			return;
+		}
+
+		if( gpGlobals->time - m_flSpawnTime > 0.45f )
+		{
+			pev->gravity = 0.75f;
+		}
+	}
+
+	pev->nextthink = gpGlobals->time + 0.05f;
+}
+
+void CCannonBall::BallTouch( CBaseEntity *pOther )
+{
+	if( pOther->edict() == pev->owner && ( gpGlobals->time - m_flSpawnTime ) < 0.25f )
+		return;
+
+	if( m_bAltFire )
+	{
+		ExplodeBall( 220.0f, 280.0f, 16.0f );
+		return;
+	}
+
+	float flSpeed = pev->velocity.Length();
+
+	if( pOther->pev->takedamage != DAMAGE_NO && !pOther->IsBSPModel() )
+	{
+		if( flSpeed > 180.0f )
+		{
+			EMIT_SOUND( ENT( pev ), CHAN_BODY, "weapons/cannonball_bodyhit1.wav", 1.0f, ATTN_NORM );
+
+			entvars_t *pevOwner = pev->owner ? VARS( pev->owner ) : pev;
+			Vector vecDir = pev->velocity.Normalize();
+
+			TraceResult tr;
+			UTIL_TraceLine( pev->origin - vecDir * 12.0f, pev->origin + vecDir * 24.0f, dont_ignore_monsters, ENT( pev ), &tr );
+
+			ClearMultiDamage();
+			pOther->TraceAttack( pevOwner, 9999.0f, vecDir, &tr, DMG_CRUSH | DMG_ALWAYSGIB );
+			ApplyMultiDamage( pev, pevOwner );
+
+			pev->velocity = pev->velocity * 0.85f;
+		}
+		return;
+	}
+
+	if( flSpeed > 120.0f )
+	{
+		EMIT_SOUND_DYN( ENT( pev ), CHAN_VOICE, "weapons/cannonball_hit1.wav", 1.0f, ATTN_NORM, 0, 95 + RANDOM_LONG( 0, 10 ) );
+		UTIL_ScreenShake( pev->origin, 4.0f, 120.0f, 0.3f, 250.0f );
+
+		pev->velocity = pev->velocity * 0.8f;
+
+		CBaseEntity *pOwnerEnt = pev->owner ? CBaseEntity::Instance( pev->owner ) : NULL;
+		CBaseEntity *pScan = NULL;
+		CBaseEntity *pBestTarget = NULL;
+		float flBestDist = 600.0f;
+
+		while( ( pScan = UTIL_FindEntityInSphere( pScan, pev->origin, flBestDist ) ) != NULL )
+		{
+			if( pScan->edict() == pev->owner || !pScan->IsAlive() || !( pScan->pev->flags & FL_MONSTER ) )
+				continue;
+
+			if( pOwnerEnt )
+			{
+				CBaseMonster *pMonster = pScan->MyMonsterPointer();
+				if( !pMonster || pMonster->IRelationship( pOwnerEnt ) <= R_NO )
+					continue;
+			}
+
+			float flDist = ( pScan->Center() - pev->origin ).Length();
+			if( flDist < flBestDist )
+			{
+				flBestDist = flDist;
+				pBestTarget = pScan;
+			}
+		}
+
+		if( pBestTarget )
+		{
+			Vector vecToEnemy = ( pBestTarget->Center() - pev->origin ).Normalize();
+			Vector vecHorizDir = Vector( vecToEnemy.x, vecToEnemy.y, 0.0f ).Normalize();
+			float flHorizSpeed = Vector( pev->velocity.x, pev->velocity.y, 0.0f ).Length();
+			if( flHorizSpeed < 300.0f )
+				flHorizSpeed = 300.0f;
+
+			pev->velocity.x = vecHorizDir.x * flHorizSpeed;
+			pev->velocity.y = vecHorizDir.y * flHorizSpeed;
+		}
+		else
+		{
+			Vector vecRand = Vector( RANDOM_FLOAT( -1.0f, 1.0f ), RANDOM_FLOAT( -1.0f, 1.0f ), 0.0f ).Normalize();
+			float flHorizSpeed = Vector( pev->velocity.x, pev->velocity.y, 0.0f ).Length();
+			pev->velocity.x = ( pev->velocity.x * 0.5f ) + ( vecRand.x * flHorizSpeed * 0.5f );
+			pev->velocity.y = ( pev->velocity.y * 0.5f ) + ( vecRand.y * flHorizSpeed * 0.5f );
+		}
+	}
 }
 #endif
 
 enum crossbow_e
 {
-	CROSSBOW_IDLE1 = 0,	// full
-	CROSSBOW_IDLE2,		// empty
-	CROSSBOW_FIDGET1,	// full
-	CROSSBOW_FIDGET2,	// empty
-	CROSSBOW_FIRE1,		// full
-	CROSSBOW_FIRE2,		// reload
-	CROSSBOW_FIRE3,		// empty
-	CROSSBOW_RELOAD,	// from empty
-	CROSSBOW_DRAW1,		// full
-	CROSSBOW_DRAW2,		// empty
-	CROSSBOW_HOLSTER1,	// full
-	CROSSBOW_HOLSTER2	// empty
+	CROSSBOW_IDLE1 = 0,
+	CROSSBOW_FIDGET1,
+	CROSSBOW_FIDGET2,
+	CROSSBOW_FIRE1,
+	CROSSBOW_FIRE_ALT,
+	CROSSBOW_DRAW1,
+	CROSSBOW_HOLSTER1
 };
 
 LINK_ENTITY_TO_CLASS( weapon_crossbow, CCrossbow )
@@ -262,7 +255,7 @@ void CCrossbow::Spawn()
 
 	m_iDefaultAmmo = CROSSBOW_DEFAULT_GIVE;
 
-	FallInit();// get ready to fall down.
+	FallInit();
 }
 
 int CCrossbow::AddToPlayer( CBasePlayer *pPlayer )
@@ -282,14 +275,15 @@ void CCrossbow::Precache( void )
 	PRECACHE_MODEL( "models/w_crossbow.mdl" );
 	PRECACHE_MODEL( "models/v_crossbow.mdl" );
 	PRECACHE_MODEL( "models/p_crossbow.mdl" );
+	PRECACHE_MODEL( "models/w_crossbow_clip.mdl" );
 
-	PRECACHE_SOUND( "weapons/xbow_fire1.wav" );
-	PRECACHE_SOUND( "weapons/xbow_reload1.wav" );
+	PRECACHE_SOUND( "weapons/cannon_fire1.wav" );
+	PRECACHE_SOUND( "weapons/cannon_firealt1.wav" );
+	PRECACHE_SOUND( "weapons/cannon_noammo.wav" );
+	PRECACHE_SOUND( "weapons/cannonball_bodyhit1.wav" );
+	PRECACHE_SOUND( "weapons/cannonball_hit1.wav" );
 
-	UTIL_PrecacheOther( "crossbow_bolt" );
-
-	m_usCrossbow = PRECACHE_EVENT( 1, "events/crossbow1.sc" );
-	m_usCrossbow2 = PRECACHE_EVENT( 1, "events/crossbow2.sc" );
+	UTIL_PrecacheOther( "cannon_ball" );
 }
 
 int CCrossbow::GetItemInfo( ItemInfo *p )
@@ -299,7 +293,7 @@ int CCrossbow::GetItemInfo( ItemInfo *p )
 	p->iMaxAmmo1 = BOLT_MAX_CARRY;
 	p->pszAmmo2 = NULL;
 	p->iMaxAmmo2 = -1;
-	p->iMaxClip = CROSSBOW_MAX_CLIP;
+	p->iMaxClip = WEAPON_NOCLIP;
 	p->iSlot = 2;
 	p->iPosition = 2;
 	p->iId = WEAPON_CROSSBOW;
@@ -310,190 +304,102 @@ int CCrossbow::GetItemInfo( ItemInfo *p )
 
 BOOL CCrossbow::Deploy()
 {
-	if( m_iClip )
-		return DefaultDeploy( "models/v_crossbow.mdl", "models/p_crossbow.mdl", CROSSBOW_DRAW1, "bow" );
-	return DefaultDeploy( "models/v_crossbow.mdl", "models/p_crossbow.mdl", CROSSBOW_DRAW2, "bow" );
+	return DefaultDeploy( "models/v_crossbow.mdl", "models/p_crossbow.mdl", CROSSBOW_DRAW1, "bow" );
 }
 
 void CCrossbow::Holster( int skiplocal /* = 0 */ )
 {
-	m_fInReload = FALSE;// cancel any reload in progress.
-
-	if( m_pPlayer->pev->fov != 0 )
-	{
-		SecondaryAttack();
-	}
-
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
-	if( m_iClip )
-		SendWeaponAnim( CROSSBOW_HOLSTER1 );
-	else
-		SendWeaponAnim( CROSSBOW_HOLSTER2 );
+	SendWeaponAnim( CROSSBOW_HOLSTER1 );
 }
 
 void CCrossbow::PrimaryAttack( void )
 {
-#if CLIENT_DLL
-	if( m_fInZoom && bIsMultiplayer() )
-#else
-	if( m_fInZoom && g_pGameRules->IsMultiplayer() )
-#endif
+	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
 	{
-		FireSniperBolt();
+#if !CLIENT_DLL
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/cannon_noammo.wav", 1.0f, ATTN_NORM );
+#endif
+		m_flNextPrimaryAttack = GetNextAttackDelay( 0.5f );
+		m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.5f;
 		return;
 	}
 
-	FireBolt();
-}
+	m_pPlayer->m_iWeaponVolume = LOUD_GUN_VOLUME;
+	m_pPlayer->m_iWeaponFlash = BRIGHT_GUN_FLASH;
 
-// this function only gets called in multiplayer
-void CCrossbow::FireSniperBolt()
-{
-	m_flNextPrimaryAttack = GetNextAttackDelay( 0.75f );
-
-	if( m_iClip == 0 )
-	{
-		PlayEmptySound();
-		return;
-	}
-
-	TraceResult tr;
-
-	m_pPlayer->m_iWeaponVolume = QUIET_GUN_VOLUME;
-	m_iClip--;
-
-	int flags;
-#if CLIENT_WEAPONS
-	flags = FEV_NOTHOST;
-#else
-	flags = 0;
-#endif
-
-	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usCrossbow2, 0.0f, g_vecZero, g_vecZero, 0, 0, m_iClip, 0, 0, 0 );
-
-	// player "shoot" animation
+	m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType]--;
+	m_pPlayer->pev->effects = (int)( m_pPlayer->pev->effects ) | EF_MUZZLEFLASH;
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+	SendWeaponAnim( CROSSBOW_FIRE1 );
 
-	Vector anglesAim = m_pPlayer->pev->v_angle + m_pPlayer->pev->punchangle;
-	UTIL_MakeVectors( anglesAim );
-	Vector vecSrc = m_pPlayer->GetGunPosition() - gpGlobals->v_up * 2.0f;
-	Vector vecDir = gpGlobals->v_forward;
-
-	UTIL_TraceLine( vecSrc, vecSrc + vecDir * 8192, dont_ignore_monsters, m_pPlayer->edict(), &tr );
+	UTIL_MakeVectors( m_pPlayer->pev->v_angle + m_pPlayer->pev->punchangle );
+	Vector vecSrc = m_pPlayer->GetGunPosition() + gpGlobals->v_forward * 24.0f + gpGlobals->v_up * -4.0f;
+	Vector vecAngles = m_pPlayer->pev->v_angle + m_pPlayer->pev->punchangle;
 
 #if !CLIENT_DLL
-	if( tr.pHit->v.takedamage )
-	{
-		ClearMultiDamage();
-		CBaseEntity::Instance( tr.pHit )->TraceAttack( m_pPlayer->pev, 120, vecDir, &tr, DMG_BULLET | DMG_NEVERGIB ); 
-		ApplyMultiDamage( pev, m_pPlayer->pev );
-	}
-#endif
-}
-
-void CCrossbow::FireBolt()
-{
-	TraceResult tr;
-
-	if( m_iClip == 0 )
-	{
-		PlayEmptySound();
-		return;
-	}
-
-	m_pPlayer->m_iWeaponVolume = QUIET_GUN_VOLUME;
-
-	m_iClip--;
-
-	int flags;
-#if CLIENT_WEAPONS
-	flags = FEV_NOTHOST;
-#else
-	flags = 0;
+	EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/cannon_fire1.wav", 1.0f, ATTN_NORM );
+	UTIL_ScreenShake( m_pPlayer->pev->origin, 5.0f, 150.0f, 0.35f, 256.0f );
+	CCannonBall::CreateBall( vecSrc, vecAngles, m_pPlayer, FALSE );
 #endif
 
-	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usCrossbow, 0.0f, g_vecZero, g_vecZero, 0, 0, m_iClip, 0, 0, 0 );
+	m_pPlayer->pev->punchangle.x -= 4.0f;
 
-	// player "shoot" animation
-	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
-
-	Vector anglesAim = m_pPlayer->pev->v_angle + m_pPlayer->pev->punchangle;
-	UTIL_MakeVectors( anglesAim );
-
-	anglesAim.x	= -anglesAim.x;
-
-#if !CLIENT_DLL
-	Vector vecSrc	= m_pPlayer->GetGunPosition() - gpGlobals->v_up * 2.0f;
-	Vector vecDir	= gpGlobals->v_forward;
-
-	CCrossbowBolt *pBolt = CCrossbowBolt::BoltCreate();
-	pBolt->pev->origin = vecSrc;
-	pBolt->pev->angles = anglesAim;
-	pBolt->pev->owner = m_pPlayer->edict();
-
-	if( m_pPlayer->pev->waterlevel == 3 )
-	{
-		pBolt->pev->velocity = vecDir * BOLT_WATER_VELOCITY;
-		pBolt->pev->speed = BOLT_WATER_VELOCITY;
-	}
-	else
-	{
-		pBolt->pev->velocity = vecDir * BOLT_AIR_VELOCITY;
-		pBolt->pev->speed = BOLT_AIR_VELOCITY;
-	}
-	pBolt->pev->avelocity.z = 10.0f;
-#endif
-
-	if( !m_iClip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
-		// HEV suit - indicate out of ammo condition
+	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
 		m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
 
-	m_flNextPrimaryAttack = GetNextAttackDelay( 0.75f );
-
-	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.75f;
-
-	if( m_iClip != 0 )
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 5.0f;
-	else
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.75f;
+	m_flNextPrimaryAttack = GetNextAttackDelay( 0.83f );
+	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.83f;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 5.0f;
 }
 
-void CCrossbow::SecondaryAttack()
+void CCrossbow::SecondaryAttack( void )
 {
-	if( m_pPlayer->pev->fov != 0 )
+	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
 	{
-		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0; // 0 means reset to default fov
-		m_fInZoom = 0;
-	}
-	else if( m_pPlayer->pev->fov != 20 )
-	{
-		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 20;
-		m_fInZoom = 1;
+#if !CLIENT_DLL
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/cannon_noammo.wav", 1.0f, ATTN_NORM );
+#endif
+		m_flNextPrimaryAttack = GetNextAttackDelay( 0.5f );
+		m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.5f;
+		return;
 	}
 
-	pev->nextthink = UTIL_WeaponTimeBase() + 0.1f;
-	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 1.0f;
+	m_pPlayer->m_iWeaponVolume = LOUD_GUN_VOLUME;
+	m_pPlayer->m_iWeaponFlash = BRIGHT_GUN_FLASH;
+
+	m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType]--;
+	m_pPlayer->pev->effects = (int)( m_pPlayer->pev->effects ) | EF_MUZZLEFLASH;
+	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+	SendWeaponAnim( CROSSBOW_FIRE_ALT );
+
+	UTIL_MakeVectors( m_pPlayer->pev->v_angle + m_pPlayer->pev->punchangle );
+	Vector vecSrc = m_pPlayer->GetGunPosition() + gpGlobals->v_forward * 24.0f + gpGlobals->v_up * -4.0f;
+	Vector vecAngles = m_pPlayer->pev->v_angle + m_pPlayer->pev->punchangle;
+
+#if !CLIENT_DLL
+	EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/cannon_firealt1.wav", 1.0f, ATTN_NORM );
+	UTIL_ScreenShake( m_pPlayer->pev->origin, 10.0f, 180.0f, 0.5f, 300.0f );
+	CCannonBall::CreateBall( vecSrc, vecAngles, m_pPlayer, TRUE );
+#endif
+
+	m_pPlayer->pev->punchangle.x -= 8.0f;
+
+	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
+		m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
+
+	m_flNextPrimaryAttack = GetNextAttackDelay( 1.67f );
+	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 1.67f;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 5.0f;
 }
 
 void CCrossbow::Reload( void )
 {
-	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip == CROSSBOW_MAX_CLIP )
-		return;
-
-	if( m_pPlayer->pev->fov != 0 )
-	{
-		SecondaryAttack();
-	}
-
-	if( DefaultReload( CROSSBOW_MAX_CLIP, CROSSBOW_RELOAD, 4.5f ) )
-	{
-		EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/xbow_reload1.wav", RANDOM_FLOAT( 0.95f, 1.0f ), ATTN_NORM, 0, 93 + RANDOM_LONG( 0, 0xF ) );
-	}
 }
 
 void CCrossbow::WeaponIdle( void )
 {
-	m_pPlayer->GetAutoaimVector( AUTOAIM_2DEGREES );  // get the autoaim vector but ignore it;  used for autoaim crosshair in DM
+	m_pPlayer->GetAutoaimVector( AUTOAIM_2DEGREES );
 
 	ResetEmptySound();
 	
@@ -502,29 +408,18 @@ void CCrossbow::WeaponIdle( void )
 		float flRand = UTIL_SharedRandomFloat( m_pPlayer->random_seed, 0, 1 );
 		if( flRand <= 0.75f )
 		{
-			if( m_iClip )
-			{
-				SendWeaponAnim( CROSSBOW_IDLE1 );
-			}
-			else
-			{
-				SendWeaponAnim( CROSSBOW_IDLE2 );
-			}
+			SendWeaponAnim( CROSSBOW_IDLE1 );
 			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
+		}
+		else if( flRand <= 0.88f )
+		{
+			SendWeaponAnim( CROSSBOW_FIDGET1 );
+			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + ( 90.0f / 30.0f );
 		}
 		else
 		{
-			if( m_iClip )
-			{
-				SendWeaponAnim( CROSSBOW_FIDGET1 );
-				m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 90.0f / 30.0f;
-			}
-			else
-			{
-				SendWeaponAnim( CROSSBOW_FIDGET2 );
-				m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 80.0f / 30.0f;
-			}
-			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
+			SendWeaponAnim( CROSSBOW_FIDGET2 );
+			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + ( 80.0f / 30.0f );
 		}
 	}
 }
