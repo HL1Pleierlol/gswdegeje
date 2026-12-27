@@ -37,6 +37,7 @@ public:
 	BOOL m_bAltFire;
 	float m_flSpawnTime;
 	float m_flExplodeTime;
+	float m_flNextHitSound;
 };
 
 LINK_ENTITY_TO_CLASS( cannon_ball, CCannonBall )
@@ -54,14 +55,15 @@ void CCannonBall::Spawn( void )
 	pev->movetype = MOVETYPE_BOUNCE;
 	pev->solid = SOLID_BBOX;
 	pev->gravity = 0.05f;
-	pev->friction = 0.75f;
+	pev->friction = 0.8f;
 
 	SET_MODEL( ENT( pev ), "models/w_crossbow_clip.mdl" );
-    UTIL_SetSize( pev, Vector( -8.5, -8.5, -8.5 ), Vector( 8.5, 8.5, 8.5 ) );
-    UTIL_SetOrigin( pev, pev->origin );
+	UTIL_SetSize( pev, Vector( -10, -10, -10 ), Vector( 10, 10, 10 ) );
+	UTIL_SetOrigin( pev, pev->origin );
 
 	m_flSpawnTime = gpGlobals->time;
 	m_flExplodeTime = gpGlobals->time + 3.0f;
+	m_flNextHitSound = 0.0f;
 
 	SetTouch( &CCannonBall::BallTouch );
 	SetThink( &CCannonBall::BallThink );
@@ -95,7 +97,7 @@ CCannonBall *CCannonBall::CreateBall( Vector vecOrigin, Vector vecAngles, CBaseE
 		pBall->pev->gravity = 0.02f;
 	}
 
-	pBall->pev->avelocity = Vector( RANDOM_FLOAT( -300, 300 ), RANDOM_FLOAT( -300, 300 ), RANDOM_FLOAT( -300, 300 ) );
+	pBall->pev->avelocity = Vector( RANDOM_FLOAT( -250, 250 ), RANDOM_FLOAT( -250, 250 ), RANDOM_FLOAT( -250, 250 ) );
 
 	return pBall;
 }
@@ -141,6 +143,20 @@ void CCannonBall::BallThink( void )
 		{
 			pev->gravity = 0.75f;
 		}
+
+		float flSpeed = pev->velocity.Length();
+		if( flSpeed < 100.0f )
+		{
+			pev->avelocity = g_vecZero;
+			if( pev->flags & FL_ONGROUND )
+			{
+				pev->velocity = g_vecZero;
+			}
+		}
+		else
+		{
+			pev->avelocity = pev->avelocity * 0.92f;
+		}
 	}
 
 	pev->nextthink = gpGlobals->time + 0.05f;
@@ -180,8 +196,10 @@ void CCannonBall::BallTouch( CBaseEntity *pOther )
 		return;
 	}
 
-	if( flSpeed > 120.0f )
+	if( flSpeed > 160.0f && gpGlobals->time >= m_flNextHitSound )
 	{
+		m_flNextHitSound = gpGlobals->time + 0.22f;
+
 		EMIT_SOUND_DYN( ENT( pev ), CHAN_VOICE, "weapons/cannonball_hit1.wav", 1.0f, ATTN_NORM, 0, 95 + RANDOM_LONG( 0, 10 ) );
 		UTIL_ScreenShake( pev->origin, 4.0f, 120.0f, 0.3f, 250.0f );
 
