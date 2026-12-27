@@ -57,8 +57,8 @@ void CCannonBall::Spawn( void )
 	pev->friction = 0.75f;
 
 	SET_MODEL( ENT( pev ), "models/w_crossbow_clip.mdl" );
-	UTIL_SetSize( pev, Vector( -6, -6, -6 ), Vector( 6, 6, 6 ) );
-	UTIL_SetOrigin( pev, pev->origin );
+    UTIL_SetSize( pev, Vector( -8.5, -8.5, -8.5 ), Vector( 8.5, 8.5, 8.5 ) );
+    UTIL_SetOrigin( pev, pev->origin );
 
 	m_flSpawnTime = gpGlobals->time;
 	m_flExplodeTime = gpGlobals->time + 3.0f;
