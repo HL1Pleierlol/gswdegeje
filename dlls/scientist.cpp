@@ -521,6 +521,7 @@ void CScientist::StartTask( Task_t *pTask )
 	case TASK_SCI_PUNCH:
 		{
 			m_bPunchedThisSwing = FALSE;
+			m_flWaitFinished = gpGlobals->time;
 			int iSeq = LookupSequence( "punch" );
 			if( iSeq != -1 )
 			{
@@ -592,7 +593,7 @@ void CScientist::RunTask( Task_t *pTask )
 {
 	switch( pTask->iTask )
 	{
-	case TASK_SCI_PUNCH:
+		case TASK_SCI_PUNCH:
 		{
 			if( m_hEnemy != 0 )
 			{
@@ -600,18 +601,7 @@ void CScientist::RunTask( Task_t *pTask )
 				ChangeYaw( pev->yaw_speed );
 			}
 
-			int iTotalFrames = 15;
-			studiohdr_t *pstudiohdr = (studiohdr_t *)GET_MODEL_PTR( ENT( pev ) );
-			if( pstudiohdr && pev->sequence >= 0 && pev->sequence < pstudiohdr->numseq )
-			{
-				mstudioseqdesc_t *pseqdesc = (mstudioseqdesc_t *)((byte *)pstudiohdr + pstudiohdr->seqindex) + pev->sequence;
-				if( pseqdesc->numframes > 1 )
-					iTotalFrames = pseqdesc->numframes;
-			}
-
-			float flCurrentFrame = ( pev->frame / 256.0f ) * (float)( iTotalFrames - 1 );
-
-			if( !m_bPunchedThisSwing && flCurrentFrame >= 7.0f )
+			if( !m_bPunchedThisSwing && ( gpGlobals->time - m_flWaitFinished ) >= ( 7.0f / 18.0f ) )
 			{
 				m_bPunchedThisSwing = TRUE;
 				PunchPlayer();
