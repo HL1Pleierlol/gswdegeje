@@ -162,7 +162,21 @@ void CHeadCrab::ShootPistol( void )
 	SetBlending( 0, flPitch );
 	pev->effects |= EF_MUZZLEFLASH;
 
-	FireBullets( 1, vecShootOrigin, vecShootDir, VECTOR_CONE_2DEGREES, 2048, BULLET_PLAYER_CUSTOMDAMAGE, 0, (int)gSkillData.headcrabDmgBite );
+	TraceResult tr;
+	Vector vecSpreadDir = vecShootDir + gpGlobals->v_right * RANDOM_FLOAT( -0.02f, 0.02f ) + gpGlobals->v_up * RANDOM_FLOAT( -0.02f, 0.02f );
+	UTIL_TraceLine( vecShootOrigin, vecShootOrigin + vecSpreadDir * 2048.0f, dont_ignore_monsters, ENT( pev ), &tr );
+
+	if( tr.flFraction < 1.0f && tr.pHit )
+	{
+		CBaseEntity *pHit = CBaseEntity::Instance( tr.pHit );
+		if( pHit )
+		{
+			ClearMultiDamage();
+			pHit->TraceAttack( pev, gSkillData.headcrabDmgBite, vecSpreadDir, &tr, DMG_BULLET );
+			ApplyMultiDamage( pev, pev );
+		}
+		DecalGunshot( &tr, BULLET_MONSTER_9MM );
+	}
 
 	EMIT_SOUND_DYN( ENT( pev ), CHAN_WEAPON, "headcrab/ba_shoot1.wav", 1.0f, ATTN_NORM, 0, 95 + RANDOM_LONG( 0, 10 ) );
 	CSoundEnt::InsertSound( bits_SOUND_COMBAT, pev->origin, 384, 0.3f );
