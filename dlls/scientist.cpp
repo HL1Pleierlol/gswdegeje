@@ -510,7 +510,7 @@ void CScientist::PunchPlayer( void )
 		pHurt->pev->velocity = pHurt->pev->velocity + vecPush;
 		pHurt->pev->punchangle.x -= 8.0f;
 
-		EMIT_SOUND_DYN( ENT( pev ), CHAN_WEAPON, "weapons/cbar_hitbod1.wav", 1.0f, ATTN_NORM, 0, 95 + RANDOM_LONG( 0, 10 ) );
+		EMIT_SOUND_DYN( ENT( pev ), CHAN_WEAPON, "weapons/scientist_punch.wav", 1.0f, ATTN_NORM, 0, 95 + RANDOM_LONG( 0, 10 ) );
 	}
 }
 
@@ -772,7 +772,7 @@ void CScientist::Precache( void )
 	PRECACHE_SOUND( "scientist/sci_pain3.wav" );
 	PRECACHE_SOUND( "scientist/sci_pain4.wav" );
 	PRECACHE_SOUND( "scientist/sci_pain5.wav" );
-	PRECACHE_SOUND( "weapons/cbar_hitbod1.wav" );
+	PRECACHE_SOUND( "weapons/scientist_punch.wav" );
 
 	TalkInit();
 
