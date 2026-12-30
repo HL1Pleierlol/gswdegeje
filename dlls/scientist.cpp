@@ -12,9 +12,6 @@
 *   use or distribution of this code by or to any unlicensed person is illegal.
 *
 ****/
-//=========================================================
-// human scientist (passive lab worker / aggressive melee)
-//=========================================================
 
 #include	"extdll.h"
 #include	"util.h"
