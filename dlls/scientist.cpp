@@ -13,7 +13,7 @@
 *
 ****/
 //=========================================================
-// human scientist (passive lab worker)
+// human scientist (passive lab worker / aggressive melee)
 //=========================================================
 
 #include	"extdll.h"
@@ -27,7 +27,7 @@
 #include	"animation.h"
 #include	"soundent.h"
 
-#define NUM_SCIENTIST_HEADS		4 // four heads available for scientist model
+#define NUM_SCIENTIST_HEADS		4
 
 static cvar_t *g_psv_override_scientist_mdl;
 
@@ -46,7 +46,9 @@ enum
 	SCHED_PANIC,
 	SCHED_STARTLE,
 	SCHED_TARGET_CHASE_SCARED,
-	SCHED_TARGET_FACE_SCARED
+	SCHED_TARGET_FACE_SCARED,
+	SCHED_SCI_CHASE_PLAYER,
+	SCHED_SCI_PUNCH_PLAYER
 };
 
 enum
@@ -57,19 +59,14 @@ enum
 	TASK_RUN_PATH_SCARED,
 	TASK_SCREAM,
 	TASK_RANDOM_SCREAM,
-	TASK_MOVE_TO_TARGET_RANGE_SCARED
+	TASK_MOVE_TO_TARGET_RANGE_SCARED,
+	TASK_SCI_PUNCH
 };
 
-//=========================================================
-// Monster's Anim Events Go Here
-//=========================================================
-#define		SCIENTIST_AE_HEAL	( 1 )
+#define		SCIENTIST_AE_HEAL		( 1 )
 #define		SCIENTIST_AE_NEEDLEON	( 2 )
 #define		SCIENTIST_AE_NEEDLEOFF	( 3 )
 
-//=======================================================
-// Scientist
-//=======================================================
 class CScientist : public CTalkMonster
 {
 public:
@@ -89,14 +86,19 @@ public:
 	int ISoundMask( void );
 	void DeclineFollowing( void );
 
-	float CoverRadius( void ) { return 1200; }		// Need more room for cover because scientists want to get far away!
-	BOOL DisregardEnemy( CBaseEntity *pEnemy ) { return !pEnemy->IsAlive() || ( gpGlobals->time - m_fearTime ) > 15; }
+	float CoverRadius( void ) { return 1200; }
+	BOOL DisregardEnemy( CBaseEntity *pEnemy )
+	{
+		if( pEnemy && pEnemy->IsPlayer() )
+			return !pEnemy->IsAlive();
+		return !pEnemy->IsAlive() || ( gpGlobals->time - m_fearTime ) > 15;
+	}
 
 	BOOL CanHeal( void );
 	void Heal( void );
 	void Scream( void );
+	void PunchPlayer( void );
 
-	// Override these to set behavior
 	Schedule_t *GetScheduleOfType( int Type );
 	Schedule_t *GetSchedule( void );
 	MONSTERSTATE GetIdealState( void );
@@ -120,6 +122,7 @@ private:
 	float m_painTime;
 	float m_healTime;
 	float m_fearTime;
+	BOOL m_bPunchedThisSwing;
 };
 
 LINK_ENTITY_TO_CLASS( monster_scientist, CScientist )
@@ -133,14 +136,51 @@ TYPEDESCRIPTION	CScientist::m_SaveData[] =
 
 IMPLEMENT_SAVERESTORE( CScientist, CTalkMonster )
 
-//=========================================================
-// AI Schedules Specific to this monster
-//=========================================================
+Task_t tlSciChasePlayer[] =
+{
+	{ TASK_SET_FAIL_SCHEDULE, (float)SCHED_CHASE_ENEMY_FAILED },
+	{ TASK_GET_PATH_TO_ENEMY, 0.0f },
+	{ TASK_RUN_PATH, 0.0f },
+	{ TASK_WAIT_FOR_MOVEMENT, 0.0f },
+};
+
+Schedule_t slSciChasePlayer[] =
+{
+	{
+		tlSciChasePlayer,
+		ARRAYSIZE( tlSciChasePlayer ),
+		bits_COND_NEW_ENEMY |
+		bits_COND_ENEMY_DEAD |
+		bits_COND_CAN_MELEE_ATTACK1 |
+		bits_COND_TASK_FAILED,
+		0,
+		"SciChasePlayer"
+	},
+};
+
+Task_t tlSciPunchPlayer[] =
+{
+	{ TASK_STOP_MOVING, 0.0f },
+	{ TASK_FACE_ENEMY, 0.0f },
+	{ TASK_SCI_PUNCH, 0.0f },
+};
+
+Schedule_t slSciPunchPlayer[] =
+{
+	{
+		tlSciPunchPlayer,
+		ARRAYSIZE( tlSciPunchPlayer ),
+		bits_COND_NEW_ENEMY |
+		bits_COND_ENEMY_DEAD,
+		0,
+		"SciPunchPlayer"
+	},
+};
+
 Task_t	tlFollow[] =
 {
-	{ TASK_SET_FAIL_SCHEDULE, (float)SCHED_CANT_FOLLOW },	// If you fail, bail out of follow
-	{ TASK_MOVE_TO_TARGET_RANGE, 128.0f },	// Move within 128 of target ent (client)
-	//{ TASK_SET_SCHEDULE, (float)SCHED_TARGET_FACE },
+	{ TASK_SET_FAIL_SCHEDULE, (float)SCHED_CANT_FOLLOW },
+	{ TASK_MOVE_TO_TARGET_RANGE, 128.0f },
 };
 
 Schedule_t slFollow[] =
@@ -160,9 +200,8 @@ Schedule_t slFollow[] =
 
 Task_t tlFollowScared[] =
 {
-	{ TASK_SET_FAIL_SCHEDULE, (float)SCHED_TARGET_CHASE },// If you fail, follow normally
-	{ TASK_MOVE_TO_TARGET_RANGE_SCARED, 128.0f },	// Move within 128 of target ent (client)
-	//{ TASK_SET_SCHEDULE, (float)SCHED_TARGET_FACE_SCARED },
+	{ TASK_SET_FAIL_SCHEDULE, (float)SCHED_TARGET_CHASE },
+	{ TASK_MOVE_TO_TARGET_RANGE_SCARED, 128.0f },
 };
 
 Schedule_t slFollowScared[] =
@@ -216,13 +255,13 @@ Schedule_t slStopFollowing[] =
 
 Task_t tlHeal[] =
 {
-	{ TASK_MOVE_TO_TARGET_RANGE, 50.0f },	// Move within 60 of target ent (client)
-	{ TASK_SET_FAIL_SCHEDULE, (float)SCHED_TARGET_CHASE },	// If you fail, catch up with that guy! (change this to put syringe away and then chase)
+	{ TASK_MOVE_TO_TARGET_RANGE, 50.0f },
+	{ TASK_SET_FAIL_SCHEDULE, (float)SCHED_TARGET_CHASE },
 	{ TASK_FACE_IDEAL, 0.0f },
 	{ TASK_SAY_HEAL, 0.0f },
-	{ TASK_PLAY_SEQUENCE_FACE_TARGET, (float)ACT_ARM },			// Whip out the needle
-	{ TASK_HEAL, 0.0f },	// Put it in the player
-	{ TASK_PLAY_SEQUENCE_FACE_TARGET, (float)ACT_DISARM },			// Put away the needle
+	{ TASK_PLAY_SEQUENCE_FACE_TARGET, (float)ACT_ARM },
+	{ TASK_HEAL, 0.0f },
+	{ TASK_PLAY_SEQUENCE_FACE_TARGET, (float)ACT_DISARM },
 };
 
 Schedule_t slHeal[] =
@@ -230,7 +269,7 @@ Schedule_t slHeal[] =
 	{
 		tlHeal,
 		ARRAYSIZE( tlHeal ),
-		0,	// Don't interrupt or he'll end up running around with a needle all the time
+		0,
 		0,
 		"Heal"
 	},
@@ -263,7 +302,7 @@ Task_t tlSciPanic[] =
 	{ TASK_STOP_MOVING, 0.0f },
 	{ TASK_FACE_ENEMY, 0.0f },
 	{ TASK_SCREAM, 0.0f },
-	{ TASK_PLAY_SEQUENCE_FACE_ENEMY, (float)ACT_EXCITED },	// This is really fear-stricken excitement
+	{ TASK_PLAY_SEQUENCE_FACE_ENEMY, (float)ACT_EXCITED },
 	{ TASK_SET_ACTIVITY, (float)ACT_IDLE },
 };
 
@@ -282,8 +321,8 @@ Task_t tlIdleSciStand[] =
 {
 	{ TASK_STOP_MOVING, 0 },
 	{ TASK_SET_ACTIVITY, (float)ACT_IDLE },
-	{ TASK_WAIT, 2.0f }, // repick IDLESTAND every two seconds.
-	{ TASK_TLK_HEADRESET, (float)0 }, // reset head position
+	{ TASK_WAIT, 2.0f },
+	{ TASK_TLK_HEADRESET, (float)0 },
 };
 
 Schedule_t slIdleSciStand[] =
@@ -298,21 +337,18 @@ Schedule_t slIdleSciStand[] =
 		bits_COND_SMELL |
 		bits_COND_CLIENT_PUSH |
 		bits_COND_PROVOKED,
-		bits_SOUND_COMBAT |// sound flags
-		//bits_SOUND_PLAYER |
-		//bits_SOUND_WORLD |
+		bits_SOUND_COMBAT |
 		bits_SOUND_DANGER |
-		bits_SOUND_MEAT |// scents
+		bits_SOUND_MEAT |
 		bits_SOUND_CARCASS |
 		bits_SOUND_GARBAGE,
 		"IdleSciStand"
-
 	},
 };
 
 Task_t tlScientistCover[] =
 {
-	{ TASK_SET_FAIL_SCHEDULE, (float)SCHED_PANIC },		// If you fail, just panic!
+	{ TASK_SET_FAIL_SCHEDULE, (float)SCHED_PANIC },
 	{ TASK_STOP_MOVING, 0.0f },
 	{ TASK_FIND_COVER_FROM_ENEMY, 0.0f },
 	{ TASK_RUN_PATH_SCARED, 0.0f },
@@ -333,10 +369,10 @@ Schedule_t slScientistCover[] =
 
 Task_t tlScientistHide[] =
 {
-	{ TASK_SET_FAIL_SCHEDULE, (float)SCHED_PANIC },		// If you fail, just panic!
+	{ TASK_SET_FAIL_SCHEDULE, (float)SCHED_PANIC },
 	{ TASK_STOP_MOVING, 0.0f },
 	{ TASK_PLAY_SEQUENCE, (float)ACT_CROUCH },
-	{ TASK_SET_ACTIVITY, (float)ACT_CROUCHIDLE },	// FIXME: This looks lame
+	{ TASK_SET_ACTIVITY, (float)ACT_CROUCHIDLE },
 	{ TASK_WAIT_RANDOM, 10.0f },
 };
 
@@ -358,11 +394,11 @@ Schedule_t slScientistHide[] =
 
 Task_t tlScientistStartle[] =
 {
-	{ TASK_SET_FAIL_SCHEDULE, (float)SCHED_PANIC },		// If you fail, just panic!
-	{ TASK_RANDOM_SCREAM, 0.3f },				// Scream 30% of the time
+	{ TASK_SET_FAIL_SCHEDULE, (float)SCHED_PANIC },
+	{ TASK_RANDOM_SCREAM, 0.3f },
 	{ TASK_STOP_MOVING, 0.0f },
 	{ TASK_PLAY_SEQUENCE_FACE_ENEMY, (float)ACT_CROUCH },
-	{ TASK_RANDOM_SCREAM, 0.1f },				// Scream again 10% of the time
+	{ TASK_RANDOM_SCREAM, 0.1f },
 	{ TASK_PLAY_SEQUENCE_FACE_ENEMY, (float)ACT_CROUCHIDLE },
 	{ TASK_WAIT_RANDOM, 1.0f },
 };
@@ -387,7 +423,6 @@ Task_t tlFear[] =
 	{ TASK_STOP_MOVING, 0.0f },
 	{ TASK_FACE_ENEMY, 0.0f },
 	{ TASK_SAY_FEAR, 0.0f },
-	//{ TASK_PLAY_SEQUENCE, (float)ACT_FEAR_DISPLAY },
 };
 
 Schedule_t slFear[] =
@@ -415,6 +450,8 @@ DEFINE_CUSTOM_SCHEDULES( CScientist )
 	slSciPanic,
 	slFollowScared,
 	slFaceTargetScared,
+	slSciChasePlayer,
+	slSciPunchPlayer,
 };
 
 IMPLEMENT_CUSTOM_SCHEDULES( CScientist, CTalkMonster )
@@ -457,12 +494,50 @@ Activity CScientist::GetStoppedActivity( void )
 	return CTalkMonster::GetStoppedActivity();
 }
 
+void CScientist::PunchPlayer( void )
+{
+	CBaseEntity *pHurt = CheckTraceHullAttack( 70.0f, 0, DMG_CLUB );
+	if( pHurt )
+	{
+		float flDmg = gSkillData.headcrabDmgBite;
+		if( RANDOM_LONG( 1, 100 ) <= 5 )
+		{
+			flDmg = 9999.0f;
+		}
+
+		pHurt->TakeDamage( pev, pev, flDmg, DMG_CLUB | DMG_ALWAYSGIB );
+
+		UTIL_MakeVectors( pev->angles );
+		Vector vecPush = gpGlobals->v_forward * 280.0f;
+		vecPush.z += 120.0f;
+		pHurt->pev->velocity = pHurt->pev->velocity + vecPush;
+		pHurt->pev->punchangle.x -= 8.0f;
+
+		EMIT_SOUND_DYN( ENT( pev ), CHAN_WEAPON, "weapons/cbar_hitbod1.wav", 1.0f, ATTN_NORM, 0, 95 + RANDOM_LONG( 0, 10 ) );
+	}
+}
+
 void CScientist::StartTask( Task_t *pTask )
 {
 	switch( pTask->iTask )
 	{
+	case TASK_SCI_PUNCH:
+		{
+			m_bPunchedThisSwing = FALSE;
+			int iSeq = LookupSequence( "punch" );
+			if( iSeq != -1 )
+			{
+				pev->sequence = iSeq;
+				pev->frame = 0;
+				ResetSequenceInfo();
+			}
+			else
+			{
+				m_IdealActivity = ACT_MELEE_ATTACK1;
+			}
+		}
+		break;
 	case TASK_SAY_HEAL:
-		//if( FOkToSpeak() )
 		Talk( 2 );
 		m_hTalkTarget = m_hTargetEnt;
 		PlaySentence( "SC_HEAL", 2, VOL_NORM, ATTN_IDLE );
@@ -483,8 +558,6 @@ void CScientist::StartTask( Task_t *pTask )
 			Talk( 2 );
 			m_hTalkTarget = m_hEnemy;
 
-			//The enemy can be null here. - Solokiller
-			//Discovered while testing the barnacle grapple on headcrabs with scientists in view.
 			if( m_hEnemy != 0 && m_hEnemy->IsPlayer() )
 				PlaySentence( "SC_PLFEAR", 5, VOL_NORM, ATTN_NORM );
 			else
@@ -522,6 +595,43 @@ void CScientist::RunTask( Task_t *pTask )
 {
 	switch( pTask->iTask )
 	{
+	case TASK_SCI_PUNCH:
+		{
+			if( m_hEnemy != 0 )
+			{
+				MakeIdealYaw( m_hEnemy->pev->origin );
+				ChangeYaw( pev->yaw_speed );
+			}
+
+			int iTotalFrames = 15;
+			studiohdr_t *pstudiohdr = (studiohdr_t *)GET_MODEL_PTR( ENT( pev ) );
+			if( pstudiohdr && pev->sequence >= 0 && pev->sequence < pstudiohdr->numseq )
+			{
+				mstudioseqdesc_t *pseqdesc = (mstudioseqdesc_t *)((byte *)pstudiohdr + pstudiohdr->seqindex) + pev->sequence;
+				if( pseqdesc->numframes > 1 )
+					iTotalFrames = pseqdesc->numframes;
+			}
+
+			float flCurrentFrame = ( pev->frame / 256.0f ) * (float)( iTotalFrames - 1 );
+
+			if( !m_bPunchedThisSwing && flCurrentFrame >= 7.0f )
+			{
+				m_bPunchedThisSwing = TRUE;
+				PunchPlayer();
+			}
+
+			if( m_fSequenceFinished )
+			{
+				if( !m_bPunchedThisSwing )
+				{
+					m_bPunchedThisSwing = TRUE;
+					PunchPlayer();
+				}
+				TaskComplete();
+				m_IdealActivity = ACT_IDLE;
+			}
+		}
+		break;
 	case TASK_RUN_PATH_SCARED:
 		if( MovementIsComplete() )
 			TaskComplete();
@@ -542,7 +652,6 @@ void CScientist::RunTask( Task_t *pTask )
 				float distance;
 
 				distance = ( m_vecMoveGoal - pev->origin ).Length2D();
-				// Re-evaluate when you think your finished, or the target has moved too far
 				if( ( distance < pTask->flData ) || ( m_vecMoveGoal - m_hTargetEnt->pev->origin ).Length() > pTask->flData * 0.5f )
 				{
 					m_vecMoveGoal = m_hTargetEnt->pev->origin;
@@ -550,12 +659,10 @@ void CScientist::RunTask( Task_t *pTask )
 					FRefreshRoute();
 				}
 
-				// Set the appropriate activity based on an overlapping range
-				// overlap the range to prevent oscillation
 				if( distance < pTask->flData )
 				{
 					TaskComplete();
-					RouteClear();		// Stop moving
+					RouteClear();
 				}
 				else if( distance < 190 && m_movementActivity != ACT_WALK_SCARED )
 					m_movementActivity = ACT_WALK_SCARED;
@@ -583,39 +690,29 @@ void CScientist::RunTask( Task_t *pTask )
 	}
 }
 
-//=========================================================
-// Classify - indicates this monster's place in the 
-// relationship table.
-//=========================================================
 int CScientist::Classify( void )
 {
 	return CLASS_HUMAN_PASSIVE;
 }
 
-//=========================================================
-// SetYawSpeed - allows each sequence to have a different
-// turn rate associated with it.
-//=========================================================
 void CScientist::SetYawSpeed( void )
 {
-	int ys;
-
-	ys = 90;
+	int ys = 180;
 
 	switch( m_Activity )
 	{
 	case ACT_IDLE:
-		ys = 120;
+		ys = 180;
 		break;
 	case ACT_WALK:
 		ys = 180;
 		break;
 	case ACT_RUN:
-		ys = 150;
+		ys = 220;
 		break;
 	case ACT_TURN_LEFT:
 	case ACT_TURN_RIGHT:
-		ys = 120;
+		ys = 180;
 		break;
 	default:
 		break;
@@ -624,15 +721,11 @@ void CScientist::SetYawSpeed( void )
 	pev->yaw_speed = ys;
 }
 
-//=========================================================
-// HandleAnimEvent - catches the monster-specific messages
-// that occur when tagged animation frames are played.
-//=========================================================
 void CScientist::HandleAnimEvent( MonsterEvent_t *pEvent )
 {
 	switch( pEvent->event )
 	{		
-	case SCIENTIST_AE_HEAL:		// Heal my target (if within range)
+	case SCIENTIST_AE_HEAL:
 		Heal();
 		break;
 	case SCIENTIST_AE_NEEDLEON:
@@ -652,39 +745,31 @@ void CScientist::HandleAnimEvent( MonsterEvent_t *pEvent )
 	}
 }
 
-//=========================================================
-// Spawn
-//=========================================================
 void CScientist::Spawn( void )
 {
-	// We need to set it before precache so the right voice will be chosen
 	if( pev->body == -1 )
 	{
-		// -1 chooses a random head
-		pev->body = RANDOM_LONG( 0, NUM_SCIENTIST_HEADS - 1 );// pick a head, any head
+		pev->body = RANDOM_LONG( 0, NUM_SCIENTIST_HEADS - 1 );
 	}
 
 	Precache();
 
-	SET_MODEL( ENT( pev ), GetScientistModel());
+	SET_MODEL( ENT( pev ), GetScientistModel() );
 	UTIL_SetSize( pev, VEC_HUMAN_HULL_MIN, VEC_HUMAN_HULL_MAX );
 
 	pev->solid = SOLID_SLIDEBOX;
 	pev->movetype = MOVETYPE_STEP;
 	m_bloodColor = BLOOD_COLOR_RED;
 	pev->health = gSkillData.scientistHealth;
-	pev->view_ofs = Vector( 0, 0, 50 );// position of the eyes relative to monster's origin.
-	m_flFieldOfView = VIEW_FIELD_WIDE; // NOTE: we need a wide field of view so scientists will notice player and say hello
+	pev->view_ofs = Vector( 0, 0, 50 );
+	m_flFieldOfView = VIEW_FIELD_WIDE;
 	m_MonsterState = MONSTERSTATE_NONE;
-
-	//m_flDistTooFar = 256.0;
+	m_bPunchedThisSwing = FALSE;
 
 	m_afCapability = bits_CAP_HEAR | bits_CAP_TURN_HEAD | bits_CAP_OPEN_DOORS | bits_CAP_AUTO_DOORS | bits_CAP_USE;
 
-	// White hands
 	pev->skin = 0;
 
-	// Luther is black, make his hands black
 	if( pev->body == HEAD_LUTHER )
 		pev->skin = 1;
 
@@ -692,31 +777,24 @@ void CScientist::Spawn( void )
 	SetUse( &CTalkMonster::FollowerUse );
 }
 
-//=========================================================
-// Precache - precaches all resources this monster needs
-//=========================================================
 void CScientist::Precache( void )
 {
-	PRECACHE_MODEL( GetScientistModel());
+	PRECACHE_MODEL( GetScientistModel() );
 	PRECACHE_SOUND( "scientist/sci_pain1.wav" );
 	PRECACHE_SOUND( "scientist/sci_pain2.wav" );
 	PRECACHE_SOUND( "scientist/sci_pain3.wav" );
 	PRECACHE_SOUND( "scientist/sci_pain4.wav" );
 	PRECACHE_SOUND( "scientist/sci_pain5.wav" );
+	PRECACHE_SOUND( "weapons/cbar_hitbod1.wav" );
 
-	// every new scientist must call this, otherwise
-	// when a level is loaded, nobody will talk (time is reset to 0)
 	TalkInit();
 
 	CTalkMonster::Precache();
 }	
 
-// Init talk data
 void CScientist::TalkInit()
 {
 	CTalkMonster::TalkInit();
-
-	// scientists speach group names (group names are in sentences.txt)
 
 	m_szGrp[TLK_ANSWER] = "SC_ANSWER";
 	m_szGrp[TLK_QUESTION] = "SC_QUESTION";
@@ -740,42 +818,43 @@ void CScientist::TalkInit()
 	m_szGrp[TLK_WOUND] = "SC_WOUND";
 	m_szGrp[TLK_MORTAL] = "SC_MORTAL";
 
-	// get voice for head
 	switch( pev->body % NUM_SCIENTIST_HEADS )
 	{
 	default:
 	case HEAD_GLASSES:
 		m_voicePitch = 105;
-		break;	//glasses
+		break;
 	case HEAD_EINSTEIN:
 		m_voicePitch = 100;
-		break;	//einstein
+		break;
 	case HEAD_LUTHER:
 		m_voicePitch = 95;
-		break;	//luther
+		break;
 	case HEAD_SLICK:
 		m_voicePitch = 100;
-		break;	//slick
+		break;
 	}
 }
 
 int CScientist::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
 {
-	if( pevInflictor && pevInflictor->flags & FL_CLIENT )
+	if( ( pevInflictor && ( pevInflictor->flags & FL_CLIENT ) ) || ( pevAttacker && ( pevAttacker->flags & FL_CLIENT ) ) )
 	{
 		Remember( bits_MEMORY_PROVOKED );
 		StopFollowing( TRUE );
+
+		CBaseEntity *pPlayer = CBaseEntity::Instance( ( pevAttacker && ( pevAttacker->flags & FL_CLIENT ) ) ? pevAttacker : pevInflictor );
+		if( pPlayer )
+		{
+			m_hEnemy = pPlayer;
+			m_vecEnemyLKP = pPlayer->pev->origin;
+			SetConditions( bits_COND_NEW_ENEMY );
+		}
 	}
 
-	// make sure friends talk about it if player hurts scientist...
 	return CTalkMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
 }
 
-//=========================================================
-// ISoundMask - returns a bit mask indicating which types
-// of sounds this monster regards. In the base class implementation,
-// monsters care about all sounds, but no scents.
-//=========================================================
 int CScientist::ISoundMask( void )
 {
 	return bits_SOUND_WORLD |
@@ -787,9 +866,6 @@ int CScientist::ISoundMask( void )
 			bits_SOUND_PLAYER;
 }
 
-//=========================================================
-// PainSound
-//=========================================================
 void CScientist::PainSound( void )
 {
 	if( gpGlobals->time < m_painTime )
@@ -817,9 +893,6 @@ void CScientist::PainSound( void )
 	}
 }
 
-//=========================================================
-// DeathSound 
-//=========================================================
 void CScientist::DeathSound( void )
 {
 	PainSound();
@@ -837,7 +910,6 @@ void CScientist::SetActivity( Activity newActivity )
 
 	iSequence = LookupActivity( newActivity );
 
-	// Set to the desired anim, or default anim if the desired is not present
 	if( iSequence == ACTIVITY_NOT_AVAILABLE )
 		newActivity = ACT_IDLE;
 	CTalkMonster::SetActivity( newActivity );
@@ -849,14 +921,14 @@ Schedule_t *CScientist::GetScheduleOfType( int Type )
 
 	switch( Type )
 	{
-	// Hook these to make a looping schedule
+	case SCHED_SCI_CHASE_PLAYER:
+		return slSciChasePlayer;
+	case SCHED_SCI_PUNCH_PLAYER:
+		return slSciPunchPlayer;
 	case SCHED_TARGET_FACE:
-		// call base class default so that scientist will talk
-		// when 'used'
 		psched = CTalkMonster::GetScheduleOfType( Type );
-
 		if( psched == slIdleStand )
-			return slFaceTarget;	// override this for different target face behavior
+			return slFaceTarget;
 		else
 			return psched;
 	case SCHED_TARGET_CHASE:
@@ -870,10 +942,7 @@ Schedule_t *CScientist::GetScheduleOfType( int Type )
 	case SCHED_TARGET_FACE_SCARED:
 		return slFaceTargetScared;
 	case SCHED_IDLE_STAND:
-		// call base class default so that scientist will talk
-		// when standing during idle
 		psched = CTalkMonster::GetScheduleOfType( Type );
-
 		if( psched == slIdleStand )
 			return slIdleSciStand;
 		else
@@ -891,8 +960,26 @@ Schedule_t *CScientist::GetScheduleOfType( int Type )
 
 Schedule_t *CScientist::GetSchedule( void )
 {
-	// so we don't keep calling through the EHANDLE stuff
 	CBaseEntity *pEnemy = m_hEnemy;
+
+	if( pEnemy && pEnemy->IsPlayer() && ( ( m_afMemory & bits_MEMORY_PROVOKED ) || IRelationship( pEnemy ) >= R_DL ) )
+	{
+		if( pEnemy->IsAlive() )
+		{
+			float flDist = ( pEnemy->pev->origin - pev->origin ).Length2D();
+			if( flDist <= 68.0f )
+			{
+				return slSciPunchPlayer;
+			}
+			return slSciChasePlayer;
+		}
+		else
+		{
+			m_hEnemy = 0;
+			pEnemy = 0;
+			Forget( bits_MEMORY_PROVOKED );
+		}
+	}
 
 	if( HasConditions( bits_COND_HEAR_SOUND ) )
 	{
@@ -912,7 +999,7 @@ Schedule_t *CScientist::GetSchedule( void )
 		{
 			if( HasConditions( bits_COND_SEE_ENEMY ) )
 				m_fearTime = gpGlobals->time;
-			else if( DisregardEnemy( pEnemy ) )		// After 15 seconds of being hidden, return to alert
+			else if( DisregardEnemy( pEnemy ) )
 			{
 				m_hEnemy = 0;
 				pEnemy = 0;
@@ -921,11 +1008,9 @@ Schedule_t *CScientist::GetSchedule( void )
 
 		if( HasConditions( bits_COND_LIGHT_DAMAGE | bits_COND_HEAVY_DAMAGE ) )
 		{
-			// flinch if hurt
 			return GetScheduleOfType( SCHED_SMALL_FLINCH );
 		}
 
-		// Cower when you hear something scary
 		if( HasConditions( bits_COND_HEAR_SOUND ) )
 		{
 			CSound *pSound;
@@ -936,68 +1021,62 @@ Schedule_t *CScientist::GetSchedule( void )
 			{
 				if( pSound->m_iType & ( bits_SOUND_DANGER | bits_SOUND_COMBAT ) )
 				{
-					if( gpGlobals->time - m_fearTime > 3 )	// Only cower every 3 seconds or so
+					if( gpGlobals->time - m_fearTime > 3 )
 					{
-						m_fearTime = gpGlobals->time;		// Update last fear
-						return GetScheduleOfType( SCHED_STARTLE );	// This will just duck for a second
+						m_fearTime = gpGlobals->time;
+						return GetScheduleOfType( SCHED_STARTLE );
 					}
 				}
 			}
 		}
 
-		// Behavior for following the player
 		if( IsFollowing() )
 		{
 			if( !m_hTargetEnt->IsAlive() )
 			{
-				// UNDONE: Comment about the recently dead player here?
 				StopFollowing( FALSE );
 				break;
 			}
 
 			int relationship = R_NO;
 
-			// Nothing scary, just me and the player
 			if( pEnemy != NULL )
 				relationship = IRelationship( pEnemy );
 
-			// UNDONE: Model fear properly, fix R_FR and add multiple levels of fear
 			if( relationship != R_DL && relationship != R_HT )
 			{
-				// If I'm already close enough to my target
 				if( TargetDistance() <= 128 )
 				{
-					if( CanHeal() )	// Heal opportunistically
+					if( CanHeal() )
 						return slHeal;
-					if( HasConditions( bits_COND_CLIENT_PUSH ) )	// Player wants me to move
+					if( HasConditions( bits_COND_CLIENT_PUSH ) )
 						return GetScheduleOfType( SCHED_MOVE_AWAY_FOLLOW );
 				}
-				return GetScheduleOfType( SCHED_TARGET_FACE );	// Just face and follow.
+				return GetScheduleOfType( SCHED_TARGET_FACE );
 			}
-			else	// UNDONE: When afraid, scientist won't move out of your way.  Keep This?  If not, write move away scared
+			else
 			{
-				if( HasConditions( bits_COND_NEW_ENEMY ) ) // I just saw something new and scary, react
-					return GetScheduleOfType( SCHED_FEAR );					// React to something scary
-				return GetScheduleOfType( SCHED_TARGET_FACE_SCARED );	// face and follow, but I'm scared!
+				if( HasConditions( bits_COND_NEW_ENEMY ) )
+					return GetScheduleOfType( SCHED_FEAR );
+				return GetScheduleOfType( SCHED_TARGET_FACE_SCARED );
 			}
 		}
 
-		if( HasConditions( bits_COND_CLIENT_PUSH ) )	// Player wants me to move
+		if( HasConditions( bits_COND_CLIENT_PUSH ) )
 			return GetScheduleOfType( SCHED_MOVE_AWAY );
 
-		// try to say something about smells
 		TrySmellTalk();
 		break;
 	case MONSTERSTATE_COMBAT:
 		if( HasConditions( bits_COND_NEW_ENEMY ) )
-			return slFear;					// Point and scream!
+			return slFear;
 		if( HasConditions( bits_COND_SEE_ENEMY ) )
-			return slScientistCover;		// Take Cover
+			return slScientistCover;
 
 		if( HasConditions( bits_COND_HEAR_SOUND ) )
-			return slTakeCoverFromBestSound;	// Cower and panic from the scary sound!
+			return slTakeCoverFromBestSound;
 
-		return slScientistCover;			// Run & Cower
+		return slScientistCover;
 		break;
 	default:
 		break;
@@ -1008,6 +1087,15 @@ Schedule_t *CScientist::GetSchedule( void )
 
 MONSTERSTATE CScientist::GetIdealState( void )
 {
+	if( m_hEnemy != 0 && m_hEnemy->IsPlayer() && ( ( m_afMemory & bits_MEMORY_PROVOKED ) || IRelationship( m_hEnemy ) >= R_DL ) )
+	{
+		if( m_hEnemy->IsAlive() )
+		{
+			m_IdealMonsterState = MONSTERSTATE_COMBAT;
+			return m_IdealMonsterState;
+		}
+	}
+
 	switch( m_MonsterState )
 	{
 	case MONSTERSTATE_ALERT:
@@ -1019,7 +1107,6 @@ MONSTERSTATE CScientist::GetIdealState( void )
 				int relationship = IRelationship( m_hEnemy );
 				if( relationship != R_FR || ( relationship != R_HT && !HasConditions( bits_COND_LIGHT_DAMAGE | bits_COND_HEAVY_DAMAGE ) ) )
 				{
-					// Don't go to combat if you're following the player
 					m_IdealMonsterState = MONSTERSTATE_ALERT;
 					return m_IdealMonsterState;
 				}
@@ -1028,7 +1115,6 @@ MONSTERSTATE CScientist::GetIdealState( void )
 		}
 		else if( HasConditions( bits_COND_LIGHT_DAMAGE | bits_COND_HEAVY_DAMAGE ) )
 		{
-			// Stop following if you take damage
 			if( IsFollowing() )
 				StopFollowing( TRUE );
 		}
@@ -1038,15 +1124,13 @@ MONSTERSTATE CScientist::GetIdealState( void )
 			CBaseEntity *pEnemy = m_hEnemy;
 			if( pEnemy != NULL )
 			{
-				if( DisregardEnemy( pEnemy ) )		// After 15 seconds of being hidden, return to alert
+				if( DisregardEnemy( pEnemy ) )
 				{
-					// Strip enemy when going to alert
 					m_IdealMonsterState = MONSTERSTATE_ALERT;
 					m_hEnemy = 0;
 					return m_IdealMonsterState;
 				}
 
-				// Follow if only scared a little
 				if( m_hTargetEnt != 0 )
 				{
 					m_IdealMonsterState = MONSTERSTATE_ALERT;
@@ -1087,7 +1171,6 @@ void CScientist::Heal( void )
 		return;
 
 	m_hTargetEnt->TakeHealth( gSkillData.scientistHeal, DMG_GENERIC );
-	// Don't heal again for 1 minute
 	m_healTime = gpGlobals->time + 60;
 }
 
@@ -1099,10 +1182,6 @@ int CScientist::FriendNumber( int arrayNumber )
 	return arrayNumber;
 }
 
-
-//=========================================================
-// Dead Scientist PROP
-//=========================================================
 class CDeadScientist : public CBaseMonster
 {
 public:
@@ -1113,7 +1192,7 @@ public:
 	}
 
 	void KeyValue( KeyValueData *pkvd );
-	int m_iPose;// which sequence to display
+	int m_iPose;
 	static const char *m_szPoses[7];
 
 private:
@@ -1143,9 +1222,6 @@ void CDeadScientist::KeyValue( KeyValueData *pkvd )
 }
 LINK_ENTITY_TO_CLASS( monster_scientist_dead, CDeadScientist )
 
-//
-// ********** DeadScientist SPAWN **********
-//
 void CDeadScientist::Spawn()
 {
 	const char *pszModel = GetScientistModel();
@@ -1155,19 +1231,14 @@ void CDeadScientist::Spawn()
 
 	pev->effects = 0;
 	pev->sequence = 0;
-
-	// Corpses have less health
-	pev->health = 8;//gSkillData.scientistHealth;
-	
+	pev->health = 8;
 	m_bloodColor = BLOOD_COLOR_RED;
 
 	if( pev->body == -1 )
 	{
-		// -1 chooses a random head
-		pev->body = RANDOM_LONG( 0, NUM_SCIENTIST_HEADS - 1 );// pick a head, any head
+		pev->body = RANDOM_LONG( 0, NUM_SCIENTIST_HEADS - 1 );
 	}
 
-	// Luther is black, make his hands black
 	if( pev->body == HEAD_LUTHER )
 		pev->skin = 1;
 	else
@@ -1179,7 +1250,6 @@ void CDeadScientist::Spawn()
 		ALERT ( at_console, "Dead scientist with bad pose\n" );
 	}
 
-	//	pev->skin += 2; // use bloody skin -- UNDONE: Turn this back on when we have a bloody skin again!
 	MonsterInitDead();
 }
 
@@ -1197,10 +1267,7 @@ const char *CDeadScientist::GetScientistModel( void )
 	return g_psv_override_scientist_mdl->string;
 }
 
-//=========================================================
-// Sitting Scientist PROP
-//=========================================================
-class CSittingScientist : public CScientist // kdb: changed from public CBaseMonster so he can speak
+class CSittingScientist : public CScientist
 {
 public:
 	void Spawn( void );
@@ -1225,14 +1292,12 @@ LINK_ENTITY_TO_CLASS( monster_sitting_scientist, CSittingScientist )
 
 TYPEDESCRIPTION	CSittingScientist::m_SaveData[] =
 {
-	// Don't need to save/restore m_baseSequence (recalced)
 	DEFINE_FIELD( CSittingScientist, m_headTurn, FIELD_INTEGER ),
 	DEFINE_FIELD( CSittingScientist, m_flResponseDelay, FIELD_FLOAT ),
 };
 
 IMPLEMENT_SAVERESTORE( CSittingScientist, CScientist )
 
-// animation sequence aliases 
 typedef enum
 {
 SITTING_ANIM_sitlookleft,
@@ -1242,9 +1307,6 @@ SITTING_ANIM_sitting2,
 SITTING_ANIM_sitting3
 } SITTING_ANIM;
 
-//
-// ********** Scientist SPAWN **********
-//
 void CSittingScientist::Spawn()
 {
 	PRECACHE_MODEL( "models/scientist.mdl" );
@@ -1260,19 +1322,16 @@ void CSittingScientist::Spawn()
 	pev->health = 50;
 	
 	m_bloodColor = BLOOD_COLOR_RED;
-	m_flFieldOfView = VIEW_FIELD_WIDE; // indicates the width of this monster's forward view cone ( as a dotproduct result )
-
+	m_flFieldOfView = VIEW_FIELD_WIDE;
 	m_afCapability= bits_CAP_HEAR | bits_CAP_TURN_HEAD;
 
-	SetBits( pev->spawnflags, SF_MONSTER_PREDISASTER ); // predisaster only!
+	SetBits( pev->spawnflags, SF_MONSTER_PREDISASTER );
 
 	if( pev->body == -1 )
 	{
-		// -1 chooses a random head
-		pev->body = RANDOM_LONG( 0, NUM_SCIENTIST_HEADS - 1 );// pick a head, any head
+		pev->body = RANDOM_LONG( 0, NUM_SCIENTIST_HEADS - 1 );
 	}
 
-	// Luther is black, make his hands black
 	if( pev->body == HEAD_LUTHER )
 		pev->skin = 1;
 
@@ -1292,9 +1351,6 @@ void CSittingScientist::Precache( void )
 	TalkInit();
 }
 
-//=========================================================
-// ID as a passive human
-//=========================================================
 int CSittingScientist::Classify( void )
 {
 	return CLASS_HUMAN_PASSIVE;
@@ -1308,16 +1364,12 @@ int CSittingScientist::FriendNumber( int arrayNumber )
 	return arrayNumber;
 }
 
-//=========================================================
-// sit, do stuff
-//=========================================================
 void CSittingScientist::SittingThink( void )
 {
 	CBaseEntity *pent;
 
 	StudioFrameAdvance();
 
-	// try to greet player
 	if( FIdleHello() )
 	{
 		pent = FindNearestFriend( TRUE );
@@ -1335,9 +1387,9 @@ void CSittingScientist::SittingThink( void )
 			else
 				pev->sequence = m_baseSequence + SITTING_ANIM_sitlookright;
 
-		ResetSequenceInfo();
-		pev->frame = 0;
-		SetBoneController( 0, 0 );
+			ResetSequenceInfo();
+			pev->frame = 0;
+			SetBoneController( 0, 0 );
 		}
 	}
 	else if( m_fSequenceFinished )
@@ -1347,7 +1399,6 @@ void CSittingScientist::SittingThink( void )
 		
 		if( m_flResponseDelay && gpGlobals->time > m_flResponseDelay )
 		{
-			// respond to question
 			IdleRespond();
 			pev->sequence = m_baseSequence + SITTING_ANIM_sitscared;
 			m_flResponseDelay = 0;
@@ -1355,8 +1406,6 @@ void CSittingScientist::SittingThink( void )
 		else if( i < 30 )
 		{
 			pev->sequence = m_baseSequence + SITTING_ANIM_sitting3;	
-
-			// turn towards player or nearest friend and speak
 
 			if( !FBitSet( m_bitsSaid, bit_saidHelloPlayer ) )
 				pent = FindNearestFriend( TRUE );
@@ -1370,7 +1419,6 @@ void CSittingScientist::SittingThink( void )
 			}
 			else
 			{
-				// only turn head if we spoke
 				float yaw = VecToYaw( pent->pev->origin - pev->origin ) - pev->angles.y;
 
 				if( yaw > 180 )
@@ -1382,8 +1430,6 @@ void CSittingScientist::SittingThink( void )
 					pev->sequence = m_baseSequence + SITTING_ANIM_sitlookleft;
 				else
 					pev->sequence = m_baseSequence + SITTING_ANIM_sitlookright;
-
-				//ALERT( at_console, "sitting speak\n" );
 			}
 		}
 		else if( i < 60 )
@@ -1392,7 +1438,6 @@ void CSittingScientist::SittingThink( void )
 			m_headTurn = RANDOM_LONG( 0, 8 ) * 10 - 40;
 			if( RANDOM_LONG( 0, 99 ) < 5 )
 			{
-				//ALERT( at_console, "sitting speak2\n" );
 				FIdleSpeak();
 			}
 		}
@@ -1405,40 +1450,30 @@ void CSittingScientist::SittingThink( void )
 			pev->sequence = m_baseSequence + SITTING_ANIM_sitscared;
 		}
 
-		ResetSequenceInfo( );
+		ResetSequenceInfo();
 		pev->frame = 0;
 		SetBoneController( 0, m_headTurn );
 	}
 	pev->nextthink = gpGlobals->time + 0.1f;
 }
 
-// prepare sitting scientist to answer a question
 void CSittingScientist::SetAnswerQuestion( CTalkMonster *pSpeaker )
 {
 	m_flResponseDelay = gpGlobals->time + RANDOM_FLOAT( 3.0f, 4.0f );
 	m_hTalkTarget = (CBaseMonster *)pSpeaker;
 }
 
-//=========================================================
-// FIdleSpeak
-// ask question of nearby friend, or make statement
-//=========================================================
 int CSittingScientist::FIdleSpeak( void )
 { 
-	// try to start a conversation, or make statement
 	int pitch;
 
 	if( !FOkToSpeak() )
 		return FALSE;
 
-	// set global min delay for next conversation
 	CTalkMonster::g_talkWaitTime = gpGlobals->time + RANDOM_FLOAT( 4.8, 5.2 );
 
 	pitch = GetVoicePitch();
 
-	// if there is a friend nearby to speak to, play sentence, set friend's response time, return
-
-	// try to talk to any standing or sitting scientists nearby
 	CBaseEntity *pentFriend = FindNearestFriend( FALSE );
 
 	if( pentFriend && RANDOM_LONG( 0, 1 ) )
@@ -1448,21 +1483,17 @@ int CSittingScientist::FIdleSpeak( void )
 
 		IdleHeadTurn( pentFriend->pev->origin );
 		SENTENCEG_PlayRndSz( ENT( pev ), m_szGrp[TLK_PQUESTION], 1.0, ATTN_IDLE, 0, pitch );
-		// set global min delay for next conversation
 		CTalkMonster::g_talkWaitTime = gpGlobals->time + RANDOM_FLOAT( 4.8, 5.2 );
 		return TRUE;
 	}
 
-	// otherwise, play an idle statement
 	if( RANDOM_LONG( 0, 1 ) )
 	{
 		SENTENCEG_PlayRndSz( ENT( pev ), m_szGrp[TLK_PIDLE], 1.0, ATTN_IDLE, 0, pitch );
-		// set global min delay for next conversation
 		CTalkMonster::g_talkWaitTime = gpGlobals->time + RANDOM_FLOAT( 4.8, 5.2 );
 		return TRUE;
 	}
 
-	// never spoke
 	CTalkMonster::g_talkWaitTime = 0;
 	return FALSE;
 }
