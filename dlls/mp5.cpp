@@ -27,32 +27,35 @@ enum mp5_e
 {
 	MP5_LONGIDLE = 0,
 	MP5_IDLE1,
-	MP5_LAUNCH,
 	MP5_RELOAD,
 	MP5_DEPLOY,
 	MP5_FIRE1,
 	MP5_FIRE2,
-	MP5_FIRE3
+	MP5_FIRE3,
+	MP5_SHOOT_SCOPE,
+	MP5_IDLE_SCOPE,
+	MP5_START_SCOPE,
+	MP5_END_SCOPE
 };
 
 LINK_ENTITY_TO_CLASS( weapon_mp5, CMP5 )
 LINK_ENTITY_TO_CLASS( weapon_9mmAR, CMP5 )
 
-//=========================================================
-//=========================================================
 int CMP5::SecondaryAmmoIndex( void )
 {
-	return m_iSecondaryAmmoType;
+	return -1;
 }
 
 void CMP5::Spawn()
 {
-	pev->classname = MAKE_STRING( "weapon_9mmAR" ); // hack to allow for old names
+	pev->classname = MAKE_STRING( "weapon_9mmAR" );
 	Precache();
 	SET_MODEL( ENT( pev ), "models/w_9mmAR.mdl" );
 	m_iId = WEAPON_MP5;
 
 	m_iDefaultAmmo = MP5_DEFAULT_GIVE;
+	pev->iuser1 = 0;
+	pev->fuser1 = 0.0f;
 
 #if CLIENT_DLL
 	if( bIsMultiplayer() )
@@ -61,7 +64,7 @@ void CMP5::Spawn()
 #endif
 		m_iDefaultAmmo = MP5_DEFAULT_GIVE_MP;
 
-	FallInit();// get ready to fall down.
+	FallInit();
 }
 
 void CMP5::Precache( void )
@@ -70,9 +73,7 @@ void CMP5::Precache( void )
 	PRECACHE_MODEL( "models/w_9mmAR.mdl" );
 	PRECACHE_MODEL( "models/p_9mmAR.mdl" );
 
-	m_iShell = PRECACHE_MODEL( "models/shell.mdl" );// brass shellTE_MODEL
-
-	PRECACHE_MODEL( "models/grenade.mdl" );	// grenade
+	m_iShell = PRECACHE_MODEL( "models/shell.mdl" );
 
 	PRECACHE_MODEL( "models/w_9mmARclip.mdl" );
 	PRECACHE_SOUND( "items/9mmclip1.wav" );
@@ -80,13 +81,10 @@ void CMP5::Precache( void )
 	PRECACHE_SOUND( "items/clipinsert1.wav" );
 	PRECACHE_SOUND( "items/cliprelease1.wav" );
 
-	PRECACHE_SOUND( "weapons/hks1.wav" );// H to the K
-	PRECACHE_SOUND( "weapons/hks2.wav" );// H to the K
-	PRECACHE_SOUND( "weapons/hks3.wav" );// H to the K
-
-	PRECACHE_SOUND( "weapons/glauncher.wav" );
-	PRECACHE_SOUND( "weapons/glauncher2.wav" );
-
+	PRECACHE_SOUND( "weapons/hks1.wav" );
+	PRECACHE_SOUND( "weapons/hks_snipe.wav" );
+	PRECACHE_SOUND( "weapons/scope.wav" );
+	PRECACHE_SOUND( "weapons/unscope.wav" );
 	PRECACHE_SOUND( "weapons/357_cock1.wav" );
 
 	m_usMP5 = PRECACHE_EVENT( 1, "events/mp5.sc" );
@@ -98,8 +96,8 @@ int CMP5::GetItemInfo( ItemInfo *p )
 	p->pszName = STRING( pev->classname );
 	p->pszAmmo1 = "9mm";
 	p->iMaxAmmo1 = _9MM_MAX_CARRY;
-	p->pszAmmo2 = "ARgrenades";
-	p->iMaxAmmo2 = M203_GRENADE_MAX_CARRY;
+	p->pszAmmo2 = NULL;
+	p->iMaxAmmo2 = -1;
 	p->iMaxClip = MP5_MAX_CLIP;
 	p->iSlot = 2;
 	p->iPosition = 0;
@@ -124,12 +122,21 @@ int CMP5::AddToPlayer( CBasePlayer *pPlayer )
 
 BOOL CMP5::Deploy()
 {
+	pev->iuser1 = 0;
+	pev->fuser1 = 0.0f;
+	if( m_pPlayer )
+	{
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		m_pPlayer->pev->maxspeed = 320.0f;
+	}
 	return DefaultDeploy( "models/v_9mmAR.mdl", "models/p_9mmAR.mdl", MP5_DEPLOY, "mp5" );
 }
 
 void CMP5::PrimaryAttack()
 {
-	// don't fire underwater
+	if( pev->iuser1 == 1 || pev->iuser1 == 3 )
+		return;
+
 	if( m_pPlayer->pev->waterlevel == 3 )
 	{
 		PlayEmptySound();
@@ -144,121 +151,184 @@ void CMP5::PrimaryAttack()
 		return;
 	}
 
-	m_pPlayer->m_iWeaponVolume = NORMAL_GUN_VOLUME;
-	m_pPlayer->m_iWeaponFlash = NORMAL_GUN_FLASH;
-
-	m_iClip--;
-
-	m_pPlayer->pev->effects = (int)( m_pPlayer->pev->effects ) | EF_MUZZLEFLASH;
-
-	// player "shoot" animation
-	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
-
-	Vector vecSrc = m_pPlayer->GetGunPosition();
-	Vector vecAiming = m_pPlayer->GetAutoaimVector( AUTOAIM_5DEGREES );
-	Vector vecDir;
-#if CLIENT_DLL
-	if( bIsMultiplayer() )
-#else
-	if( g_pGameRules->IsMultiplayer() )
-#endif
+	if( pev->iuser1 == 2 )
 	{
-		// optimized multiplayer. Widened to make it easier to hit a moving player
-		vecDir = m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, VECTOR_CONE_6DEGREES, 8192, BULLET_PLAYER_MP5, 2, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+		// Scoped heavy shot
+		m_pPlayer->m_iWeaponVolume = LOUD_GUN_VOLUME;
+		m_pPlayer->m_iWeaponFlash = BRIGHT_GUN_FLASH;
+
+		m_iClip--;
+		m_pPlayer->pev->effects = (int)( m_pPlayer->pev->effects ) | EF_MUZZLEFLASH;
+		m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+		SendWeaponAnim( MP5_SHOOT_SCOPE );
+
+		m_pPlayer->pev->maxspeed = 110.0f;
+
+#if !CLIENT_DLL
+		EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/hks_snipe.wav", 1.0f, ATTN_NORM, 0, 96 + RANDOM_LONG( 0, 8 ) );
+
+		Vector vecSrc = m_pPlayer->GetGunPosition();
+		Vector vecAiming = m_pPlayer->GetAutoaimVector( AUTOAIM_2DEGREES );
+
+		TraceResult tr;
+		UTIL_TraceLine( vecSrc, vecSrc + vecAiming * 8192.0f, dont_ignore_monsters, ENT( m_pPlayer->pev ), &tr );
+		if( tr.flFraction < 1.0f && tr.pHit )
+		{
+			CBaseEntity *pHit = CBaseEntity::Instance( tr.pHit );
+			if( pHit )
+			{
+				ClearMultiDamage();
+				pHit->TraceAttack( m_pPlayer->pev, gSkillData.plrDmgGauss, vecAiming, &tr, DMG_BULLET | DMG_ENERGYBEAM );
+				ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
+			}
+			DecalGunshot( &tr, BULLET_PLAYER_MP5 );
+		}
+#endif
+
+		m_pPlayer->pev->punchangle.x -= 5.0f;
+
+		if( !m_iClip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
+			m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
+
+		m_flNextPrimaryAttack = GetNextAttackDelay( 1.1f );
+		m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 1.1f;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 1.1f;
 	}
 	else
 	{
-		// single player spread
-		vecDir = m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, VECTOR_CONE_3DEGREES, 8192, BULLET_PLAYER_MP5, 2, 0, m_pPlayer->pev, m_pPlayer->random_seed );
-	}
+		// Normal hipfire (improved accuracy)
+		m_pPlayer->m_iWeaponVolume = NORMAL_GUN_VOLUME;
+		m_pPlayer->m_iWeaponFlash = NORMAL_GUN_FLASH;
 
-	int flags;
-#if CLIENT_WEAPONS
-	flags = FEV_NOTHOST;
-#else
-	flags = 0;
+		m_iClip--;
+		m_pPlayer->pev->effects = (int)( m_pPlayer->pev->effects ) | EF_MUZZLEFLASH;
+		m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+
+		switch( RANDOM_LONG( 0, 2 ) )
+		{
+		case 0: SendWeaponAnim( MP5_FIRE1 ); break;
+		case 1: SendWeaponAnim( MP5_FIRE2 ); break;
+		case 2: SendWeaponAnim( MP5_FIRE3 ); break;
+		}
+
+#if !CLIENT_DLL
+		EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/hks1.wav", 1.0f, ATTN_NORM, 0, 96 + RANDOM_LONG( 0, 8 ) );
+
+		Vector vecSrc = m_pPlayer->GetGunPosition();
+		Vector vecAiming = m_pPlayer->GetAutoaimVector( AUTOAIM_5DEGREES );
+		m_pPlayer->FireBullets( 1, vecSrc, vecAiming, VECTOR_CONE_2DEGREES, 8192, BULLET_PLAYER_MP5, 2, 0, m_pPlayer->pev );
 #endif
-	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usMP5, 0.0f, g_vecZero, g_vecZero, vecDir.x, vecDir.y, 0, 0, 0, 0 );
 
-	if( !m_iClip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
-		// HEV suit - indicate out of ammo condition
-		m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
+		m_pPlayer->pev->punchangle.x -= 0.8f;
 
-	m_flNextPrimaryAttack = GetNextAttackDelay( 0.1f );
+		if( !m_iClip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
+			m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
 
-	if( m_flNextPrimaryAttack < UTIL_WeaponTimeBase() )
-		m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.1f;
+		m_flNextPrimaryAttack = GetNextAttackDelay( 0.1f );
+		if( m_flNextPrimaryAttack < UTIL_WeaponTimeBase() )
+			m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.1f;
 
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
+	}
 }
 
 void CMP5::SecondaryAttack( void )
 {
-	// don't fire underwater
-	if( m_pPlayer->pev->waterlevel == 3 )
-	{
-		PlayEmptySound( );
-		m_flNextPrimaryAttack = 0.15f;
+	if( pev->iuser1 == 1 || pev->iuser1 == 3 )
 		return;
-	}
 
-	if( m_pPlayer->m_rgAmmo[m_iSecondaryAmmoType] == 0 )
+	if( pev->iuser1 == 0 )
 	{
-		PlayEmptySound();
-		return;
+		// Start scoping
+		pev->iuser1 = 1;
+		pev->fuser1 = gpGlobals->time + 0.44f;
+		SendWeaponAnim( MP5_START_SCOPE );
+
+		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.44f;
+		m_flNextPrimaryAttack = GetNextAttackDelay( 0.44f );
+		m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.44f;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.44f;
 	}
+	else if( pev->iuser1 == 2 )
+	{
+		// Start unscoping
+		pev->iuser1 = 3;
+		pev->fuser1 = gpGlobals->time + 0.44f;
+		SendWeaponAnim( MP5_END_SCOPE );
 
-	m_pPlayer->m_iWeaponVolume = NORMAL_GUN_VOLUME;
-	m_pPlayer->m_iWeaponFlash = BRIGHT_GUN_FLASH;
-
-	m_pPlayer->m_iExtraSoundTypes = bits_SOUND_DANGER;
-	m_pPlayer->m_flStopExtraSoundTime = UTIL_WeaponTimeBase() + 0.2f;
-
-	m_pPlayer->m_rgAmmo[m_iSecondaryAmmoType]--;
-
-	// player "shoot" animation
-	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
-
- 	UTIL_MakeVectors( m_pPlayer->pev->v_angle + m_pPlayer->pev->punchangle );
-
-	// we don't add in player velocity anymore.
-	CGrenade::ShootContact( m_pPlayer->pev,
-					m_pPlayer->pev->origin + m_pPlayer->pev->view_ofs + gpGlobals->v_forward * 16.0f,
-					gpGlobals->v_forward * 800.0f );
-
-	int flags;
-#if CLIENT_WEAPONS
-	flags = FEV_NOTHOST;
-#else
-	flags = 0;
-#endif
-	PLAYBACK_EVENT( flags, m_pPlayer->edict(), m_usMP52 );
-
-	m_flNextPrimaryAttack = GetNextAttackDelay( 1.0f );
-	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 1.0f;
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 5.0f;// idle pretty soon after shooting.
-
-	if( !m_pPlayer->m_rgAmmo[m_iSecondaryAmmoType] )
-		// HEV suit - indicate out of ammo condition
-		m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
+		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.44f;
+		m_flNextPrimaryAttack = GetNextAttackDelay( 0.44f );
+		m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.44f;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.44f;
+	}
 }
 
 void CMP5::Reload( void )
 {
+	if( pev->iuser1 == 1 || pev->iuser1 == 3 )
+		return;
+
 	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip == MP5_MAX_CLIP )
 		return;
 
-	DefaultReload( MP5_MAX_CLIP, MP5_RELOAD, 1.5f );
+	if( pev->iuser1 == 2 )
+	{
+		pev->iuser1 = 0;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		m_pPlayer->pev->maxspeed = 320.0f;
+#if !CLIENT_DLL
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/unscope.wav", 1.0f, ATTN_NORM );
+#endif
+	}
+
+	DefaultReload( MP5_MAX_CLIP, MP5_RELOAD, 1.74f );
 }
 
 void CMP5::WeaponIdle( void )
 {
+	if( pev->iuser1 == 1 && gpGlobals->time >= pev->fuser1 )
+	{
+		pev->iuser1 = 2;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 45;
+		m_pPlayer->pev->maxspeed = 160.0f;
+#if !CLIENT_DLL
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/scope.wav", 1.0f, ATTN_NORM );
+#endif
+		SendWeaponAnim( MP5_IDLE_SCOPE );
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 5.0f;
+		return;
+	}
+
+	if( pev->iuser1 == 3 && gpGlobals->time >= pev->fuser1 )
+	{
+		pev->iuser1 = 0;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		m_pPlayer->pev->maxspeed = 320.0f;
+#if !CLIENT_DLL
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/unscope.wav", 1.0f, ATTN_NORM );
+#endif
+		SendWeaponAnim( MP5_IDLE1 );
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 5.0f;
+		return;
+	}
+
+	if( pev->iuser1 == 1 || pev->iuser1 == 3 )
+		return;
+
 	ResetEmptySound();
 
 	m_pPlayer->GetAutoaimVector( AUTOAIM_5DEGREES );
 
 	if( m_flTimeWeaponIdle > UTIL_WeaponTimeBase() )
 		return;
+
+	if( pev->iuser1 == 2 )
+	{
+		m_pPlayer->pev->maxspeed = 160.0f;
+		SendWeaponAnim( MP5_IDLE_SCOPE );
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 5.0f;
+		return;
+	}
 
 	int iAnim;
 	switch( RANDOM_LONG( 0, 1 ) )
@@ -274,7 +344,7 @@ void CMP5::WeaponIdle( void )
 
 	SendWeaponAnim( iAnim );
 
-	m_flTimeWeaponIdle = UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 ); // how long till we do this again.
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
 }
 
 class CMP5AmmoClip : public CBasePlayerAmmo
